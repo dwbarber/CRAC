@@ -1,0 +1,68 @@
+// crac_chip_core.sv: ASIC core inside the pad ring combining reset synchronizers, spi_csr, and crac_top.
+// Bypasses reset synchronizers in scan_mode for DFT and ties off FPGA-only ports.
+`default_nettype none
+module crac_chip_core #(
+  parameter int F_CORE_MHZ = 50,
+  parameter int T_PU_US    = 160,
+  parameter bit STAGE_B_EN = 1'b1,
+  parameter int PAD_HALF   = F_CORE_MHZ * 3,
+  parameter int PAD_POLL   = F_CORE_MHZ * 1000
+) (
+  input  wire logic       clk_core,
+  input  wire logic       rst_n,
+  input  wire logic       clk_pix,
+  input  wire logic       scan_mode,
+  input  wire logic       scan_en,
+  input  wire logic       tdi,
+  output logic            tdo,
+  output logic            irq,
+  input  wire logic       spi_sck,
+  input  wire logic       spi_cs_n,
+  input  wire logic       spi_mosi,
+  output logic            spi_miso,
+  output logic            pad_latch,
+  output logic            pad_clk,
+  input  wire logic       pad_data,
+  output logic            qspi_sck,
+  output logic [2:0]      qspi_cs_n,
+  output logic [3:0]      qspi_sd_o,
+  output logic [3:0]      qspi_sd_oe,
+  input  wire logic [3:0] qspi_sd_i,
+  output logic            vga_hs_n,
+  output logic            vga_vs_n,
+  output logic [5:0]      vga_rgb
+);
+  logic rc_n, rp_n, rst_core_n, rst_pix_n;
+  rst_sync u_rc (.clk(clk_core), .arst_n(rst_n), .rst_n(rc_n));
+  rst_sync u_rp (.clk(clk_pix),  .arst_n(rst_n), .rst_n(rp_n));
+  assign rst_core_n = scan_mode ? rst_n : rc_n;
+  assign rst_pix_n  = scan_mode ? rst_n : rp_n;
+  assign tdo = scan_mode & tdi;               // replaced by the scan chain in syn_dft
+
+  logic        h_req, h_gnt, h_we, h_rvalid;
+  logic [11:0] h_addr;
+  logic [31:0] h_wdata, h_rdata;
+  spi_csr u_spi (.clk(clk_core), .rst_n(rst_core_n), .spi_sck, .spi_cs_n, .spi_mosi, .spi_miso,
+    .req(h_req), .gnt(h_gnt), .we(h_we), .addr(h_addr), .wdata(h_wdata), .rvalid(h_rvalid), .rdata(h_rdata));
+
+  logic        ext_req, ext_we, de, mem_ready, boot_done, frame_done, underrun;
+  logic [11:0] ext_addr;
+  logic [31:0] ext_wdata;
+  logic [71:0] ids;
+  crac_top #(.F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .STAGE_B_EN(STAGE_B_EN),
+             .PAD_HALF(PAD_HALF), .PAD_POLL(PAD_POLL)) u_top (
+    .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
+    .host_req(h_req), .host_gnt(h_gnt), .host_we(h_we), .host_addr(h_addr), .host_wdata(h_wdata),
+    .host_rvalid(h_rvalid), .host_rdata(h_rdata), .irq,
+    .ext_req, .ext_we, .ext_addr, .ext_wdata, .ext_rdata(32'd0),
+    .p4_req_valid(1'b0), .p4_req_ready(), .p4_req_we(1'b0), .p4_req_addr(25'd0), .p4_req_len(8'd0),
+    .p4_wdata(8'd0), .p4_wready(), .p4_rvalid(), .p4_done(), .mem_rdata(), .mem_ready, .boot_done,
+    .force_bars(1'b0), .btn_pause(1'b0), .btn_step(1'b0), .btn_next(1'b0),
+    .pad_latch, .pad_clk, .pad_data,
+    .qspi_sck, .qspi_cs_n, .qspi_sd_o, .qspi_sd_oe, .qspi_sd_i,
+    .vga_hs_n, .vga_vs_n, .vga_de(de), .vga_rgb, .dbg_ids(ids), .dbg_frame_done(frame_done), .dbg_underrun(underrun));
+
+  logic unused;
+  assign unused = ^{scan_en, ext_req, ext_we, ext_addr, ext_wdata, de, mem_ready, boot_done, frame_done, underrun, ids};
+endmodule
+`default_nettype wire

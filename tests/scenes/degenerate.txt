@@ -1,0 +1,11 @@
+# degenerate.txt: zero-area and tiny triangles
+clear 0
+# zero area: collinear points, and a repeated vertex (must draw nothing)
+10 10 100 100 200 200 3
+50 50 50 50 120 80 5
+# one-pixel triangle: covers only the centre (160.5, 120.5) of pixel (160, 120)
+159.9 119.9 161.2 119.9 159.9 121.2 7
+# sub-pixel triangle that covers no pixel centre (must draw nothing)
+200.1 50.1 200.4 50.1 200.1 50.4 9
+# a 1-px-thin sliver
+20 220 300 221 20 221.5 11

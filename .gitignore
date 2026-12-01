@@ -1,0 +1,24 @@
+build/
+sim_build/
+results.xml
+__pycache__/
+.pytest_cache/
+*.vcd
+*.fst
+*.vvp
+# read-only reference clones (each keeps its own git history)
+third_party/*/
+!third_party/psram_model/
+inspo/
+build_*.log
+# Vivado / xsim output (sim/verilator/ is source and stays tracked, so not "sim/")
+xsim.dir/
+.Xil/
+*.jou
+*.log
+*.pb
+*.wdb
+
+# generated simulation output; sim/verilator/ is tracked source and stays included
+sim/*
+!sim/verilator/

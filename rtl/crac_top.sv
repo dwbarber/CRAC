@@ -1,0 +1,117 @@
+// crac_top.sv: top-level digital subsystem integrating CSR arbiter, boot_fsm, snes_pad, and crac_core.
+// Exports spare port P4 and 0x300-0x3FF CSR window for FPGA peripherals (tied off on ASIC).
+`default_nettype none
+module crac_top #(
+  parameter int F_CORE_MHZ = 50,
+  parameter int T_PU_US    = 160,
+  parameter bit ASSERT_NO_UNDERRUN = 1'b0,
+  parameter bit SHADER_EN  = 1'b1,
+  parameter bit GEOM_EN    = 1'b1,
+  parameter bit BOOT_EN    = 1'b1,
+  parameter bit STAGE_B_EN = 1'b1,
+  parameter int PAD_HALF   = F_CORE_MHZ * 3,       // 3 us
+  parameter int PAD_POLL   = F_CORE_MHZ * 1000     // 1 ms
+) (
+  input  wire logic        clk_core,
+  input  wire logic        rst_core_n,
+  input  wire logic        clk_pix,
+  input  wire logic        rst_pix_n,
+  // host CSR master
+  input  wire logic        host_req,
+  output logic             host_gnt,
+  input  wire logic        host_we,
+  input  wire logic [11:0] host_addr,
+  input  wire logic [31:0] host_wdata,
+  output logic             host_rvalid,
+  output logic [31:0]      host_rdata,
+  output logic             irq,
+  // CSR window 0x240-0x3FF
+  output logic             ext_req,
+  output logic             ext_we,
+  output logic [11:0]      ext_addr,
+  output logic [31:0]      ext_wdata,
+  input  wire logic [31:0] ext_rdata,
+  // spare port P4
+  input  wire logic        p4_req_valid,
+  output logic             p4_req_ready,
+  input  wire logic        p4_req_we,
+  input  wire logic [24:0] p4_req_addr,
+  input  wire logic [7:0]  p4_req_len,
+  input  wire logic [7:0]  p4_wdata,
+  output logic             p4_wready,
+  output logic             p4_rvalid,
+  output logic             p4_done,
+  output logic [7:0]       mem_rdata,
+  output logic             mem_ready,
+  output logic             boot_done,
+  // board controls (tie off on the ASIC)
+  input  wire logic        force_bars,
+  input  wire logic        btn_pause,
+  input  wire logic        btn_step,
+  input  wire logic        btn_next,
+  // gamepad
+  output logic             pad_latch,
+  output logic             pad_clk,
+  input  wire logic        pad_data,
+  // QSPI
+  output logic             qspi_sck,
+  output logic [2:0]       qspi_cs_n,
+  output logic [3:0]       qspi_sd_o,
+  output logic [3:0]       qspi_sd_oe,
+  input  wire logic [3:0]  qspi_sd_i,
+  // VGA (pixel domain)
+  output logic             vga_hs_n,
+  output logic             vga_vs_n,
+  output logic             vga_de,
+  output logic [5:0]       vga_rgb,
+  // debug
+  output logic [71:0]      dbg_ids,
+  output logic             dbg_frame_done,
+  output logic             dbg_underrun
+);
+  // ------------------------------------------------------------ CSR masters
+  logic        b_req, b_gnt, b_we, b_rvalid, c_req, c_gnt, c_we, c_rvalid;
+  logic [11:0] b_addr, c_addr;
+  logic [31:0] b_wdata, c_wdata, c_rdata, a_rdata;
+  csr_arb u_arb (.clk(clk_core), .rst_n(rst_core_n),
+    .m0_req(b_req), .m0_we(b_we), .m0_addr(b_addr), .m0_wdata(b_wdata), .m0_gnt(b_gnt), .m0_rvalid(b_rvalid),
+    .m1_req(host_req), .m1_we(host_we), .m1_addr(host_addr), .m1_wdata(host_wdata), .m1_gnt(host_gnt),
+    .m1_rvalid(host_rvalid), .rdata(a_rdata),
+    .s_req(c_req), .s_we(c_we), .s_addr(c_addr), .s_wdata(c_wdata), .s_gnt(c_gnt), .s_rvalid(c_rvalid),
+    .s_rdata(c_rdata));
+  assign host_rdata = a_rdata;
+
+  // ------------------------------------------------------------ boot FSM (P2 until boot_done)
+  logic        bm_valid, bm_ready, bm_we, bm_wready, bm_rvalid, bm_done;
+  logic [24:0] bm_addr;
+  logic [7:0]  bm_len, bm_wdata, boot_status;
+  boot_fsm #(.EN(BOOT_EN)) u_boot (.clk(clk_core), .rst_n(rst_core_n), .mem_ready, .boot_done,
+    .status(boot_status),
+    .csr_req(b_req), .csr_gnt(b_gnt), .csr_we(b_we), .csr_addr(b_addr), .csr_wdata(b_wdata), .csr_rvalid(b_rvalid),
+    .req_valid(bm_valid), .req_ready(bm_ready), .req_we(bm_we), .req_addr(bm_addr), .req_len(bm_len),
+    .wdata(bm_wdata), .wready(bm_wready), .rdata(mem_rdata), .rvalid(bm_rvalid), .mdone(bm_done));
+
+  // ------------------------------------------------------------ gamepad
+  logic [11:0] pad_btn;
+  logic        pad_present;
+  snes_pad #(.HALF(PAD_HALF), .POLL(PAD_POLL)) u_pad (.clk(clk_core), .rst_n(rst_core_n),
+    .pad_latch, .pad_clk, .pad_data, .btn(pad_btn), .present(pad_present));
+
+  // ------------------------------------------------------------ core
+  crac_core #(.F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .ASSERT_NO_UNDERRUN(ASSERT_NO_UNDERRUN),
+              .SHADER_EN(SHADER_EN), .GEOM_EN(GEOM_EN), .STAGE_B_EN(STAGE_B_EN)) u_core (
+    .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
+    .csr_req(c_req), .csr_gnt(c_gnt), .csr_we(c_we), .csr_addr(c_addr), .csr_wdata(c_wdata),
+    .csr_rvalid(c_rvalid), .csr_rdata(c_rdata), .irq,
+    .ext_req, .ext_we, .ext_addr, .ext_wdata, .ext_rdata,
+    .boot_done, .boot_status, .pad_btn, .pad_present,
+    .boot_req_valid(bm_valid), .boot_req_ready(bm_ready), .boot_req_we(bm_we), .boot_req_addr(bm_addr),
+    .boot_req_len(bm_len), .boot_wdata(bm_wdata), .boot_wready(bm_wready), .boot_rvalid(bm_rvalid),
+    .boot_mdone(bm_done), .mem_ready,
+    .p4_req_valid, .p4_req_ready, .p4_req_we, .p4_req_addr, .p4_req_len, .p4_wdata, .p4_wready,
+    .p4_rvalid, .p4_done, .mem_rdata,
+    .force_bars, .btn_pause, .btn_step, .btn_next,
+    .qspi_sck, .qspi_cs_n, .qspi_sd_o, .qspi_sd_oe, .qspi_sd_i,
+    .vga_hs_n, .vga_vs_n, .vga_de, .vga_rgb, .dbg_ids, .dbg_frame_done, .dbg_underrun);
+endmodule
+`default_nettype wire

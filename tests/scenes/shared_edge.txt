@@ -1,0 +1,15 @@
+# shared_edge.txt: triangles sharing edges (fill rule: no gaps, no double draw).
+clear 0
+# a quad split on its diagonal, fractional corners
+40.3 30.7 150.1 35.2 145.9 120.4 5
+40.3 30.7 145.9 120.4 35.6 115.8 9
+# a fan of 4 triangles around a shared centre vertex (one of them counter-clockwise)
+240 120 300 60 300 180 6
+240 120 300 180 180 180 10
+240 120 180 180 180 60 14
+240 120 300 60 180 60 2
+# a horizontal and a vertical shared edge exactly on pixel centres (top-left rule ties)
+20.5 150.5 100.5 150.5 100.5 200.5 13
+20.5 150.5 100.5 200.5 20.5 200.5 4
+110.5 150.5 140.5 150.5 140.5 230.5 8
+140.5 150.5 170.5 230.5 140.5 230.5 12

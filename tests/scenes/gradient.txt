@@ -1,0 +1,8 @@
+# gradient.txt: Gouraud intensity interpolation (gtri: ... i0 i1 i2 pal_base ramp_log2 dither)
+clear 0
+# 16-level ramp over the whole palette, no dither
+gtri 10 10 310 10 10 110 0 255 128 0 3 0
+# grey ramp (palette 0..3, 4 levels), 4x4 Bayer dither on
+gtri 10 125 310 125 160 235 0 255 128 0 1 1
+# red ramp (palette 4..7) with dither, a small triangle
+gtri 200 150 300 230 180 230 255 0 64 4 1 1
