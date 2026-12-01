@@ -1,0 +1,3 @@
+# one_tri.txt: one medium flat triangle with fractional (1/16 px) vertices
+clear 0
+60.5 40.25 250 90.75 110.0625 210 7

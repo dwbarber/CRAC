@@ -1,0 +1,171 @@
+"""Rasterizer golden model, bit-exact reference for rtl/raster/raster_top.sv.
+
+Integer algorithm (matches RTL setup and span walker bit-for-bit):
+
+  Vertices: X, Y s11.4 (1/16 px), Z u0.16, I u0.8. Pixel (x, y) has its centre at
+  (16x+8, 16y+8). y points down.
+
+  area2 = (X1-X0)(Y2-Y0) - (Y1-Y0)(X2-X0). If 0: drop. If < 0: drop when cull_back, else
+  swap v1/v2. So area2 > 0, which is clockwise on screen.
+
+  bbox: xmin = ceil((minX-8)/16) = (minX + 7) >> 4,  xmax = (maxX - 8) >> 4 (floor),
+  clamped to the screen; empty -> drop.
+
+  Edges a->b in (0->1, 1->2, 2->0):
+    E(P) = (Xb-Xa)(Py-Ya) - (Yb-Ya)(Px-Xa) + bias
+    bias = 0 for a top-left edge (dy < 0, or dy == 0 and dx > 0), else -1.
+    Pixel inside iff all three E >= 0.
+
+  Planes for A in {Z, I} (I constant when not gouraud):
+    gx = sat32(tdiv(((A1-A0)(Y2-Y0) - (A2-A0)(Y1-Y0)) << (4 + F), area2))
+    gy = sat32(tdiv(((A2-A0)(X1-X0) - (A1-A0)(X2-X0)) << (4 + F), area2))
+    org = (A0 << F) + ((gx (Pcx0 - X0) + gy (Pcy0 - Y0)) >> 4)       (floor shift)
+    A(x, y) = org + (x - xmin) gx + (y - ymin) gy,  F = 12
+    Z16 = clamp(A >> F, 0, 65535), Z8 = Z16 >> 8;   I8 = clamp(A >> F, 0, 255)
+
+  U/V slot (Stage B seam, raster UV_EN = 1 only): for has_uv records, U and V (u8.8) get
+  planes exactly like Z; U16 = clamp(A >> F, 0, 65535) and the shader reads U16 >> 8. With
+  UV_EN = 0, or without has_uv, the shader's u/v read 0.
+
+  Per pixel: pass = !z_test || Z8 < zbuf. On pass: zbuf = Z8 (if z_write), color = shade.
+  shade: L = 2^(ramp_log2+1), d = bayer4[y&3][x&3]*16 + 8 if dither else 128,
+         level = min((I8*(L-1) + d) >> 8, L-1), index = (pal_base + level) & 15.
+"""
+import numpy as np
+from . import record, shader
+from .frame import W, H
+
+F = 12
+BAYER4 = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], dtype=np.int64)
+S32_MAX, S32_MIN = (1 << 31) - 1, -(1 << 31)
+
+def s16(v):
+    v &= 0xFFFF
+    return v - 0x10000 if v & 0x8000 else v
+
+def tdiv(n, d):
+    """Signed division truncating toward zero (as the RTL's sign-magnitude divider)."""
+    q = abs(n) // abs(d)
+    return q if (n >= 0) == (d > 0) else -q
+
+def sat32(v):
+    return max(S32_MIN, min(S32_MAX, v))
+
+def plane(a0, a1, a2, X, Y, area2, xmin, ymin):
+    dX1, dY1, dX2, dY2 = X[1] - X[0], Y[1] - Y[0], X[2] - X[0], Y[2] - Y[0]
+    dA1, dA2 = a1 - a0, a2 - a0
+    gx = sat32(tdiv((dA1 * dY2 - dA2 * dY1) << (4 + F), area2))
+    gy = sat32(tdiv((dA2 * dX1 - dA1 * dX2) << (4 + F), area2))
+    pcx0, pcy0 = 16 * xmin + 8, 16 * ymin + 8
+    org = (a0 << F) + ((gx * (pcx0 - X[0]) + gy * (pcy0 - Y[0])) >> 4)
+    return org, gx, gy
+
+def setup(h, vs):
+    """Return None (dropped) or a dict with everything the RTL computes in setup."""
+    X = [s16(v.x) for v in vs]; Y = [s16(v.y) for v in vs]
+    Z = [v.z & 0xFFFF for v in vs]; I = [v.i & 0xFF for v in vs]
+    U = [v.u & 0xFFFF for v in vs]; V = [v.v & 0xFFFF for v in vs]
+    area2 = (X[1] - X[0]) * (Y[2] - Y[0]) - (Y[1] - Y[0]) * (X[2] - X[0])
+    if area2 == 0:
+        return None
+    if area2 < 0:
+        if h.cull_back:
+            return None
+        for L in (X, Y, Z, I, U, V):
+            L[1], L[2] = L[2], L[1]
+        area2 = -area2
+    xmin = max(0, (min(X) + 7) >> 4); xmax = min(W - 1, (max(X) - 8) >> 4)
+    ymin = max(0, (min(Y) + 7) >> 4); ymax = min(H - 1, (max(Y) - 8) >> 4)
+    if xmin > xmax or ymin > ymax:
+        return None
+    edges = []
+    for a, b in ((0, 1), (1, 2), (2, 0)):
+        dx, dy = X[b] - X[a], Y[b] - Y[a]
+        bias = 0 if (dy < 0 or (dy == 0 and dx > 0)) else -1
+        e0 = dx * (16 * ymin + 8 - Y[a]) - dy * (16 * xmin + 8 - X[a]) + bias
+        edges.append((e0, -16 * dy, 16 * dx))          # value at (xmin,ymin), step x, step y
+    z = plane(Z[0], Z[1], Z[2], X, Y, area2, xmin, ymin)
+    i = plane(I[0], I[1], I[2], X, Y, area2, xmin, ymin) if h.gouraud else (I[0] << F, 0, 0)
+    u = plane(U[0], U[1], U[2], X, Y, area2, xmin, ymin) if h.has_uv else (0, 0, 0)
+    v = plane(V[0], V[1], V[2], X, Y, area2, xmin, ymin) if h.has_uv else (0, 0, 0)
+    return dict(xmin=xmin, xmax=xmax, ymin=ymin, ymax=ymax, edges=edges, z=z, i=i, u=u, v=v, area2=area2)
+
+def shade_index(h, i8, xs, ys):
+    L = 1 << (h.ramp_log2 + 1)
+    d = BAYER4[ys & 3, xs & 3] * 16 + 8 if h.dither else 128
+    level = np.minimum((i8 * (L - 1) + d) >> 8, L - 1)
+    return (h.pal_base + level) & 15
+
+def draw(h, vs, color, zbuf, sh=None, uv_en=False):
+    """Rasterize one triangle into color (H,W) uint8 and zbuf (H,W) uint8, in place.
+    sh = (program bytes, length, frame number): runs the M1.8 pixel shader when h.shader."""
+    s = setup(h, vs)
+    if s is None:
+        return 0
+    xs = np.arange(s["xmin"], s["xmax"] + 1, dtype=np.int64)[None, :]
+    ys = np.arange(s["ymin"], s["ymax"] + 1, dtype=np.int64)[:, None]
+    dx, dy = xs - s["xmin"], ys - s["ymin"]
+    inside = np.ones((ys.shape[0], xs.shape[1]), bool)
+    for e0, sx, sy in s["edges"]:
+        inside &= (e0 + dx * sx + dy * sy) >= 0
+    if not inside.any():
+        return 0
+    zo, zgx, zgy = s["z"]; io, igx, igy = s["i"]
+    z16 = np.clip((zo + dx * zgx + dy * zgy) >> F, 0, 65535)
+    z8 = (z16 >> 8).astype(np.int64)
+    i8 = np.clip((io + dx * igx + dy * igy) >> F, 0, 255)
+    ys_b, xs_b = np.broadcast_to(ys, inside.shape), np.broadcast_to(xs, inside.shape)
+    sl = (slice(s["ymin"], s["ymax"] + 1), slice(s["xmin"], s["xmax"] + 1))
+    zold = zbuf[sl].astype(np.int64)
+    passed = inside & ((z8 < zold) if h.z_test else True)
+    idx = shade_index(h, i8, xs_b, ys_b)
+    if h.shader and sh is not None and sh[1] > 0:
+        uv = [0, 0]
+        if uv_en and h.has_uv:
+            for k, key in enumerate(("u", "v")):
+                o, gx, gy = s[key]
+                uv[k] = np.clip((o + dx * gx + dy * gy) >> F, 0, 65535) >> 8
+        idx = shader.run(sh[0], sh[1], idx, xs_b, ys_b, z8, h.tri_id, sh[2], uv[0], uv[1])
+    color[sl] = np.where(passed, idx, color[sl]).astype(np.uint8)
+    if h.z_write:
+        zbuf[sl] = np.where(passed, z8, zold).astype(np.uint8)
+    return int(inside.sum())
+
+class Renderer:
+    """Double-buffered frame renderer, mirroring raster_top's frame flow."""
+    def __init__(self, clear_color=0, clear_z=0xFF, clear_color_en=True, clear_z_en=True, prog=b"", plen=0,
+                 uv_en=False):
+        self.uv_en = uv_en                 # raster_top UV_EN: the U/V interpolator slot
+        self.fb = [np.zeros((H, W), np.uint8), np.zeros((H, W), np.uint8)]
+        self.z = np.zeros((H, W), np.uint8)
+        self.back = 1                      # FB0 is displayed first, so render into FB1
+        self.prog, self.plen, self.nframe = bytes(prog).ljust(32, b"\0"), plen, 0   # FRAME_COUNT
+        self.cc, self.cz, self.cce, self.cze = clear_color, clear_z, clear_color_en, clear_z_en
+
+    def frame(self, records):
+        """records: (Header, verts) list for one frame (END_FRAME excluded). Returns the image."""
+        col = self.fb[self.back]
+        if self.cce:
+            col[:] = self.cc
+        if self.cze:
+            self.z[:] = self.cz
+        frags = 0
+        for h, vs in records:
+            if h.op == record.OP_TRI:
+                frags += draw(h, vs, col, self.z, (self.prog, self.plen, self.nframe), self.uv_en)
+        img = col.copy()
+        self.back ^= 1
+        self.nframe += 1
+        return img, frags
+
+def split_frames(words):
+    """Bake word list -> list of frames (each a list of (Header, verts)); stops at END_ANIM."""
+    frames, cur = [], []
+    for h, vs in record.parse(words):
+        if h.op == record.OP_END_FRAME:
+            frames.append(cur); cur = []
+        elif h.op == record.OP_END_ANIM:
+            break
+        elif h.op == record.OP_TRI:
+            cur.append((h, vs))
+    return frames

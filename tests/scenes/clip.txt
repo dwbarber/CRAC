@@ -1,0 +1,15 @@
+# clip.txt: triangles partly and fully off-screen
+clear 1
+# first: a huge triangle past every corner, close to the s11.4 limit (+-2048 px), drawn
+# under everything else
+-2000 -1500 2000 -1200 0 2040 10
+# partly off each edge
+-50 20 80 40 10 100 4
+280 -40 360 60 250 90 8
+100 200 220 300 40 260 12
+-100 -100 60 -20 -30 70 6
+# fully off-screen: left, right, above, below (must draw nothing: colour 3 must not appear)
+-90 10 -10 50 -60 120 3
+330 10 400 60 350 130 3
+10 -90 120 -10 60 -50 3
+10 250 120 300 60 330 3
