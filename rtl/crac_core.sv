@@ -1,0 +1,442 @@
+// crac_core.sv: core GPU datapath integrating CSRs, 5-port psram_ctrl, display_top, raster_top,
+// tri_feeder, geom_engine/obj_walker, port3_wc, and 4bpp tex_fetch across clk_core and clk_pix.
+`default_nettype none
+module crac_core #(
+  parameter int F_CORE_MHZ = 50,
+  parameter int T_PU_US    = 160,
+  parameter bit ASSERT_NO_UNDERRUN = 1'b0,
+  parameter bit SHADER_EN  = 1'b1,
+  parameter bit GEOM_EN    = 1'b1,
+  parameter bit STAGE_B_EN = 1'b1,
+  parameter int PAL_RGB_BITS = 6            // 6 (RGB222) or 12 (RGB444)
+) (
+  input  wire logic        clk_core,
+  input  wire logic        rst_core_n,
+  input  wire logic        clk_pix,
+  input  wire logic        rst_pix_n,
+  input  wire logic        csr_req,
+  output logic             csr_gnt,
+  input  wire logic        csr_we,
+  input  wire logic [11:0] csr_addr,
+  input  wire logic [31:0] csr_wdata,
+  output logic             csr_rvalid,
+  output logic [31:0]      csr_rdata,
+  output logic             irq,
+  // External CSR window (0x300-0x3FF)
+  output logic             ext_req,
+  output logic             ext_we,
+  output logic [11:0]      ext_addr,
+  output logic [31:0]      ext_wdata,
+  input  wire logic [31:0] ext_rdata,
+  // Boot FSM interface on P2 until boot_done
+  input  wire logic        boot_done,
+  input  wire logic [7:0]  boot_status,
+  input  wire logic [11:0] pad_btn,
+  input  wire logic        pad_present,
+  input  wire logic        boot_req_valid,
+  output logic             boot_req_ready,
+  input  wire logic        boot_req_we,
+  input  wire logic [24:0] boot_req_addr,
+  input  wire logic [7:0]  boot_req_len,
+  input  wire logic [7:0]  boot_wdata,
+  output logic             boot_wready,
+  output logic             boot_rvalid,
+  output logic             boot_mdone,
+  output logic             mem_ready,
+  // External spare port P4
+  input  wire logic        p4_req_valid,
+  output logic             p4_req_ready,
+  input  wire logic        p4_req_we,
+  input  wire logic [24:0] p4_req_addr,
+  input  wire logic [7:0]  p4_req_len,
+  input  wire logic [7:0]  p4_wdata,
+  output logic             p4_wready,
+  output logic             p4_rvalid,
+  output logic             p4_done,
+  output logic [7:0]       mem_rdata,
+  input  wire logic        force_bars,
+  input  wire logic        btn_pause,
+  input  wire logic        btn_step,
+  input  wire logic        btn_next,
+  output logic             qspi_sck,
+  output logic [2:0]       qspi_cs_n,
+  output logic [3:0]       qspi_sd_o,
+  output logic [3:0]       qspi_sd_oe,
+  input  wire logic [3:0]  qspi_sd_i,
+  output logic             vga_hs_n,
+  output logic             vga_vs_n,
+  output logic             vga_de,
+  output logic [PAL_RGB_BITS-1:0] vga_rgb,
+  output logic [71:0]      dbg_ids,
+  output logic             dbg_frame_done,
+  output logic             dbg_underrun
+);
+  // CSR register file
+  logic [31:0] ctrl, feed_cfg, status, raster_cycles, push_data;
+  logic [255:0] shader_prog;
+  logic [5:0]  shader_len;
+  logic [7:0]  frame_lsb;
+  logic [3:0]  sck_div, sample_dly, cs_gap;
+  logic [7:0]  burst_cap, cap_eff, flash_sr1, flash_sr2;
+  logic [6:0]  scan_chunk, scan_wm;
+  logic [24:0] fb0_base, fb1_base, z_base, feed_base;
+  logic        pal_wr_en, pal_lo_wr_en, push_valid, push_ready;
+  logic [3:0]  pal_wr_idx, pal_lo_wr_idx;
+  logic [5:0]  pal_wr_data, pal_lo_wr_data;
+  logic [1:0]  raster_opt, disp_opt;
+  logic        evt_vsync, evt_frame_done, evt_underrun;
+  logic [15:0] underrun_count, ram_a_id, ram_b_id;
+  logic [23:0] flash_jedec;
+  logic        p3_wr, p3_wr_ack, p3_flush, p3_rd, p3_rd_ack, p3_busy;
+  logic [24:0] p3_addr;
+  logic [31:0] p3_wdata, p3_rd_data;
+  logic        raw_go, raw_busy;
+  logic [31:0] raw_op, raw_addr, raw_tx, raw_rx;
+
+  logic        x_req, x_we, x_geom, x_geom_q, g_reg_wr;
+  logic [11:0] x_addr;
+  logic [31:0] x_wdata, x_rdata, g_reg_rdata, g_rd_q;
+
+  crac_csr u_csr (.clk(clk_core), .rst_n(rst_core_n),
+    .req(csr_req), .gnt(csr_gnt), .we(csr_we), .addr(csr_addr), .wdata(csr_wdata),
+    .rvalid(csr_rvalid), .rdata(csr_rdata),
+    .ctrl, .sck_div, .sample_dly, .burst_cap, .scan_chunk, .scan_wm, .cs_gap,
+    .fb0_base, .fb1_base, .z_base, .feed_base, .feed_cfg, .pal_wr_en, .pal_wr_idx, .pal_wr_data,
+    .pal_lo_wr_en, .pal_lo_wr_idx, .pal_lo_wr_data, .raster_opt, .disp_opt,
+    .push_valid, .push_data, .push_ready, .irq, .shader_prog, .shader_len, .frame_lsb,
+    .status, .evt_vsync, .evt_frame_done, .evt_underrun, .underrun_count, .raster_cycles, .cap_eff,
+    .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
+    .p3_wr, .p3_addr, .p3_wdata, .p3_wr_ack, .p3_flush, .p3_rd, .p3_rd_ack, .p3_rd_data, .p3_busy,
+    .raw_go, .raw_op, .raw_addr, .raw_tx, .raw_rx, .raw_busy,
+    .ext_req(x_req), .ext_we(x_we), .ext_addr(x_addr), .ext_wdata(x_wdata), .ext_rdata(x_rdata));
+
+  // 0x200-0x2FF decode: geometry (0x200-0x220), BOOT_STATUS (0x224), object/table/tex (0x240-0x26C)
+  assign x_geom   = (x_addr[11:8] == 4'h2);
+  assign g_reg_wr = x_req && x_we && x_geom && (x_addr[7:6] == 2'b00);
+  assign ext_req  = x_req && !x_geom;
+  assign ext_we   = x_we;
+  assign ext_addr = x_addr;
+  assign ext_wdata = x_wdata;
+  logic [31:0] obj_csr_rdata, obj_ctrl_rdata;
+  logic [31:0] obj_csr_mux;
+  logic        obj_reg_wr;
+  assign obj_reg_wr = x_req && x_we && (x_addr[11:5] == 7'b0010_010); // 0x240..0x25C
+
+  logic [4:0]  obj_count;
+  logic        table_sel_next, table_sel_cur, obj_block_en, walker_en;
+  logic [24:0] table_base0, table_base1;
+  logic [24:0] obj_model_base, obj_tex_base;
+  logic [11:0] obj_ntri;
+  logic        obj_visible, obj_pad_en, obj_spin_en, obj_gouraud_ovr, obj_textured, obj_pal_ovr;
+  logic [7:0]  obj_pal_offset, obj_ax, obj_ay, obj_az, obj_sp_ax, obj_sp_ay, obj_sp_az, obj_shader_sel;
+  logic signed [15:0] obj_pos_x, obj_pos_y, obj_pos_z;
+  logic [15:0] obj_scale;
+
+  always @(*) begin
+    case (x_addr[4:2])
+      3'd0: obj_ctrl_rdata = {20'd0, walker_en, obj_block_en, table_sel_cur, table_sel_next, 3'd0, obj_count};
+      3'd1: obj_ctrl_rdata = {7'd0, table_base0};
+      3'd2: obj_ctrl_rdata = {7'd0, table_base1};
+      3'd3: obj_ctrl_rdata = {7'd0, obj_tex_base};
+      default: obj_ctrl_rdata = 32'd0;
+    endcase
+  end
+  assign obj_csr_mux = (x_addr[7:5] == 3'b010) ? obj_csr_rdata : obj_ctrl_rdata;
+
+  always_ff @(posedge clk_core or negedge rst_core_n)
+    if (!rst_core_n) begin x_geom_q <= 1'b0; g_rd_q <= '0; end
+    else if (x_req) begin
+      x_geom_q <= x_geom;
+      if (x_addr[7:6] != 2'b00) g_rd_q <= obj_csr_mux;
+      else g_rd_q <= (x_addr == crac_pkg::CSR_BOOT_STATUS) ? {24'd0, boot_status} : g_reg_rdata;
+    end
+  assign x_rdata = x_geom_q ? g_rd_q : ext_rdata;
+
+  always_ff @(posedge clk_core or negedge rst_core_n)
+    if (!rst_core_n) begin
+      obj_count      <= 5'd1;
+      table_sel_next <= 1'b0;
+      table_sel_cur  <= 1'b0;
+      obj_block_en   <= 1'b0;
+      walker_en      <= 1'b0;
+      table_base0    <= crac_mem_pkg::TABLE0_DEFAULT;
+      table_base1    <= crac_mem_pkg::TABLE1_DEFAULT;
+    end else if (x_req && x_we && x_geom && (x_addr[7:5] == 3'b011)) begin
+      case (x_addr[4:2])
+        3'd0: begin
+          obj_count      <= (x_wdata[4:0] > 5'd16) ? 5'd16 : x_wdata[4:0];
+          table_sel_next <= x_wdata[8];
+          obj_block_en   <= x_wdata[10];
+          walker_en      <= x_wdata[11];
+        end
+        3'd1: table_base0 <= x_wdata[24:0];
+        3'd2: table_base1 <= x_wdata[24:0];
+        default: ;
+      endcase
+    end else if (evt_vsync) begin
+      table_sel_cur <= table_sel_next;
+    end
+
+  // Memory controller (P0..P4)
+  localparam int NP = 5;
+  logic [NP-1:0]    m_valid, m_ready, m_we, m_wready, m_rvalid, m_done;
+  logic [NP*25-1:0] m_addr;
+  logic [NP*8-1:0]  m_len, m_wdata;
+  logic [7:0]       m_rdata;
+  logic             flash_quad;
+  assign flash_quad = flash_sr2[1] && !feed_cfg[0];
+
+  psram_ctrl #(.NP(NP), .F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US)) u_mem (
+    .clk(clk_core), .rst_n(rst_core_n), .sck_div, .sample_dly, .cs_gap, .burst_cap, .flash_quad, .cap_eff,
+    .req_valid(m_valid), .req_ready(m_ready), .req_we(m_we), .req_addr(m_addr), .req_len(m_len),
+    .wdata(m_wdata), .wready(m_wready), .rdata(m_rdata), .rvalid(m_rvalid), .done(m_done),
+    .raw_go, .raw_cs(raw_op[28:27]), .raw_cmd(raw_op[7:0]), .raw_cmd_q(raw_op[17]),
+    .raw_addr_en(raw_op[18]), .raw_addr_q(raw_op[19]), .raw_mode_en(raw_op[20]), .raw_data_q(raw_op[21]),
+    .raw_we(raw_op[22]), .raw_addr(raw_addr[23:0]), .raw_mode(raw_addr[31:24]), .raw_dummy(raw_op[26:23]),
+    .raw_nbytes(raw_op[31:29]), .raw_tx, .raw_rx, .raw_busy,
+    .mem_ready, .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
+    .sck(qspi_sck), .cs_n(qspi_cs_n), .sd_o(qspi_sd_o), .sd_oe(qspi_sd_oe), .sd_i(qspi_sd_i));
+  assign mem_rdata = m_rdata;
+
+  // Front/back framebuffer swap at vsync
+  logic front, swap_pending, frame_done, swap_ack, front_next;
+  assign front_next = swap_pending ? ~front : front;
+  always_ff @(posedge clk_core or negedge rst_core_n)
+    if (!rst_core_n) begin front <= 1'b0; swap_pending <= 1'b0; swap_ack <= 1'b0; end
+    else begin
+      swap_ack <= 1'b0;
+      if (frame_done) swap_pending <= 1'b1;
+      if (evt_vsync && swap_pending) begin front <= ~front; swap_pending <= 1'b0; swap_ack <= 1'b1; end
+    end
+  assign evt_frame_done = frame_done;
+
+  // Display scanout (P0)
+  logic [24:0] d_addr;
+  logic [7:0]  d_len;
+  logic        d_we;
+  display_top #(.ASSERT_NO_UNDERRUN(ASSERT_NO_UNDERRUN), .PAL_RGB_BITS(PAL_RGB_BITS)) u_disp (
+    .clk_core, .rst_core_n, .scan_en(ctrl[2]), .test_pattern(ctrl[3] || force_bars),
+    .scanline_en(disp_opt[0]), .soft_h_en(disp_opt[1]),
+    .front_base(front_next ? fb1_base : fb0_base), .chunk(scan_chunk), .wm(scan_wm),
+    .pal_wr_en, .pal_wr_idx, .pal_wr_data,
+    .pal_lo_wr_en, .pal_lo_wr_idx, .pal_lo_wr_data, .vsync_evt(evt_vsync), .underrun_count,
+    .req_valid(m_valid[0]), .req_ready(m_ready[0]), .req_we(d_we), .req_addr(d_addr), .req_len(d_len),
+    .rvalid(m_rvalid[0]), .rdata(m_rdata), .done(m_done[0]),
+    .clk_pix, .rst_pix_n, .hs_n(vga_hs_n), .vs_n(vga_vs_n), .de(vga_de), .rgb(vga_rgb));
+  assign m_we[0] = d_we; assign m_addr[0*25 +: 25] = d_addr; assign m_len[0*8 +: 8] = d_len;
+  assign m_wdata[0*8 +: 8] = 8'h00;
+
+  logic [15:0] ur_prev;
+  always_ff @(posedge clk_core or negedge rst_core_n)
+    if (!rst_core_n) ur_prev <= '0; else ur_prev <= underrun_count;
+  assign evt_underrun = (underrun_count != ur_prev);
+
+  // Rasterizer (P1) + scene source mux into raster FIFO
+  logic        f_req_valid, f_req_ready, f_rvalid, f_done;
+  logic [24:0] f_req_addr;
+  logic [7:0]  f_req_len;
+  logic        raster_busy, raster_at_hdr, rfifo_full, rf_empty, rf_pop, f_push, run;
+  logic        geom_sel, geom_owns, walker_sel, walker_owns, g_push, w_push, geom_busy, walker_busy;
+  logic        w_geom_owns_p2;
+  logic [31:0] rf_rdata, f_push_data, g_push_data, w_push_data, scene_push_data;
+  logic        scene_push_en;
+  logic [3:0]  rf_count;
+  assign run         = ctrl[0] && mem_ready && boot_done;
+  assign geom_sel    = GEOM_EN && ctrl[10];
+  assign walker_sel  = GEOM_EN && walker_en;
+  assign walker_owns = GEOM_EN && (walker_en || walker_busy);
+  assign geom_owns   = GEOM_EN && (ctrl[10] || geom_busy || walker_owns);
+  assign scene_push_en   = ctrl[1] ? push_valid : (walker_owns ? (w_push || g_push) : (geom_owns ? g_push : f_push));
+  assign scene_push_data = ctrl[1] ? push_data  : (walker_owns ? (w_push ? w_push_data : g_push_data)
+                                                               : (geom_owns ? g_push_data : f_push_data));
+
+  // Raster FIFO: fed by RASTER_PUSH (CTRL.scene_owner=1), walker/geom, or tri_feeder
+  sync_fifo #(.W(32), .DEPTH(8)) u_rfifo (.clk(clk_core), .rst_n(rst_core_n),
+    .wr_en(scene_push_en),
+    .wdata(scene_push_data), .full(rfifo_full),
+    .rd_en(rf_pop), .rdata(rf_rdata), .empty(rf_empty), .count(rf_count));
+  assign push_ready = !rfifo_full;
+
+  tri_feeder u_feed (.clk(clk_core), .rst_n(rst_core_n), .en(run && !ctrl[1] && !geom_owns), .feed_base,
+    .pause(ctrl[6] || btn_pause), .step(ctrl[7] || btn_step), .next_anim(ctrl[8] || btn_next), .restart(ctrl[9]),
+    .rf_free(4'd8 - rf_count), .push(f_push), .push_data(f_push_data),
+    .req_valid(f_req_valid), .req_ready(f_req_ready), .req_addr(f_req_addr), .req_len(f_req_len),
+    .rdata(m_rdata), .rvalid(f_rvalid), .done(f_done));
+
+  // Object table, walker, and geometry engine
+  logic        g_req_valid, g_req_ready, g_rvalid, g_done, g_obj_done;
+  logic [24:0] g_req_addr;
+  logic [7:0]  g_req_len;
+  logic        w_req_valid, w_req_ready, w_rvalid, w_done;
+  logic [24:0] w_req_addr;
+  logic [7:0]  w_req_len;
+  logic        w_walk_wr, w_obj_start, w_obj_frame_begin;
+  logic [2:0]  w_walk_idx;
+  logic [31:0] w_walk_wdata;
+  generate if (GEOM_EN) begin : g_geom
+    obj_reg_block u_obj_blk (
+      .clk(clk_core), .rst_n(rst_core_n),
+      .csr_wr(obj_reg_wr), .csr_idx(x_addr[4:2]), .csr_wdata(x_wdata), .csr_rdata(obj_csr_rdata),
+      .vsync_latch(evt_vsync), .walker_en(walker_owns),
+      .walk_wr(w_walk_wr), .walk_idx(w_walk_idx), .walk_wdata(w_walk_wdata),
+      .obj_model_base, .obj_ntri, .obj_visible, .obj_pad_en, .obj_spin_en,
+      .obj_gouraud_ovr, .obj_textured, .obj_pal_ovr, .obj_pal_offset,
+      .obj_pos_x, .obj_pos_y, .obj_pos_z, .obj_scale,
+      .obj_ax, .obj_ay, .obj_az, .obj_sp_ax, .obj_sp_ay, .obj_sp_az,
+      .obj_tex_base, .obj_shader_sel
+    );
+    obj_walker u_walker (
+      .clk(clk_core), .rst_n(rst_core_n), .en(run && !ctrl[1] && geom_sel && walker_sel),
+      .busy(walker_busy), .geom_owns_p2(w_geom_owns_p2),
+      .obj_count, .table_sel_cur, .table_base0, .table_base1,
+      .walk_wr(w_walk_wr), .walk_idx(w_walk_idx), .walk_wdata(w_walk_wdata),
+      .obj_visible, .obj_ntri,
+      .obj_start(w_obj_start), .obj_frame_begin(w_obj_frame_begin), .obj_done(g_obj_done),
+      .rf_empty, .rf_full(rfifo_full), .raster_busy, .raster_at_hdr,
+      .push(w_push), .push_data(w_push_data),
+      .req_valid(w_req_valid), .req_ready(w_req_ready), .req_addr(w_req_addr), .req_len(w_req_len),
+      .rdata(m_rdata), .rvalid(w_rvalid), .done(w_done)
+    );
+    geom_engine u_geom (.clk(clk_core), .rst_n(rst_core_n), .en(run && !ctrl[1] && geom_sel && !walker_owns),
+      .busy(geom_busy),
+      .obj_en(obj_block_en || walker_owns), .obj_ext_ctrl(walker_owns),
+      .obj_start(w_obj_start), .obj_frame_begin(walker_owns ? w_obj_frame_begin : 1'b1), .obj_emit_eof(!walker_owns),
+      .obj_done(g_obj_done),
+      .obj_model_base, .obj_ntri, .obj_visible, .obj_pad_en, .obj_spin_en,
+      .obj_gouraud_ovr, .obj_textured, .obj_pal_ovr, .obj_pal_offset,
+      .obj_pos_x, .obj_pos_y, .obj_pos_z, .obj_scale,
+      .obj_ax, .obj_ay, .obj_sp_ax, .obj_sp_ay,
+      .reg_wr(g_reg_wr), .reg_idx(x_addr[5:2]), .reg_wdata(x_wdata), .reg_rdata(g_reg_rdata),
+      .pad_btn, .pad_present, .rf_full(rfifo_full), .push(g_push), .push_data(g_push_data),
+      .req_valid(g_req_valid), .req_ready(g_req_ready), .req_addr(g_req_addr), .req_len(g_req_len),
+      .rdata(m_rdata), .rvalid(g_rvalid), .done(g_done));
+  end else begin : g_nogeom
+    assign geom_busy = 1'b0; assign walker_busy = 1'b0; assign w_geom_owns_p2 = 1'b0;
+    assign g_push = 1'b0; assign g_push_data = '0; assign g_reg_rdata = '0;
+    assign w_push = 1'b0; assign w_push_data = '0;
+    assign g_req_valid = 1'b0; assign g_req_addr = '0; assign g_req_len = '0;
+    assign w_req_valid = 1'b0; assign w_req_addr = '0; assign w_req_len = '0;
+    assign w_walk_wr = 1'b0; assign w_walk_idx = '0; assign w_walk_wdata = '0;
+    assign w_obj_start = 1'b0; assign w_obj_frame_begin = 1'b0;
+    assign obj_csr_rdata = '0; assign g_obj_done = 1'b0;
+    assign obj_model_base = '0; assign obj_tex_base = '0; assign obj_ntri = '0;
+    assign obj_visible = 1'b0; assign obj_pad_en = 1'b0; assign obj_spin_en = 1'b0;
+    assign obj_gouraud_ovr = 1'b0; assign obj_textured = 1'b0; assign obj_pal_ovr = 1'b0;
+    assign obj_pal_offset = '0; assign obj_pos_x = '0; assign obj_pos_y = '0; assign obj_pos_z = '0;
+    assign obj_scale = '0; assign obj_ax = '0; assign obj_ay = '0; assign obj_az = '0;
+    assign obj_sp_ax = '0; assign obj_sp_ay = '0; assign obj_sp_az = '0; assign obj_shader_sel = '0;
+    logic unused_g;
+    assign unused_g = ^{g_req_ready, g_rvalid, g_done, w_req_ready, w_rvalid, w_done, g_reg_wr, pad_btn, pad_present};
+  end endgenerate
+
+  logic        r_we;
+  logic [24:0] r_addr;
+  logic [7:0]  r_len, r_wdata;
+  logic        tex_frame_clr, tex_req_v, tex_resp_v, tex_busy;
+  logic [7:0]  tex_u, tex_v;
+  logic [3:0]  tex_data;
+  raster_top #(.SHADER_EN(SHADER_EN), .UV_EN(STAGE_B_EN), .TEX_EN(STAGE_B_EN)) u_raster (
+    .clk(clk_core), .rst_n(rst_core_n), .run, .swap_ack, .frame_done,
+    .shader_prog, .shader_len, .frame_num(frame_lsb),
+    .busy(raster_busy), .at_hdr(raster_at_hdr), .cycles(raster_cycles),
+    .back_base(front ? fb0_base : fb1_base), .z_base, .clear_color_en(ctrl[4]), .clear_z_en(ctrl[5]),
+    .clear_color(ctrl[15:12]), .clear_z(ctrl[23:16]),
+    .bayer2_en(raster_opt[0]), .tex_jitter_en(raster_opt[1]),
+    .rf_valid(!rf_empty), .rf_data(rf_rdata), .rf_ready(rf_pop),
+    .tex_frame_clear(tex_frame_clr), .tex_req_valid(tex_req_v), .tex_u(tex_u), .tex_v(tex_v),
+    .tex_resp_valid(tex_resp_v), .tex_data(tex_data),
+    .req_valid(m_valid[1]), .req_ready(m_ready[1]), .req_we(r_we), .req_addr(r_addr), .req_len(r_len),
+    .wdata(r_wdata), .wready(m_wready[1]), .rdata(m_rdata), .rvalid(m_rvalid[1]), .done(m_done[1]));
+  assign m_we[1] = r_we; assign m_addr[1*25 +: 25] = r_addr; assign m_len[1*8 +: 8] = r_len;
+  assign m_wdata[1*8 +: 8] = r_wdata;
+
+  // P2 mux: boot FSM until boot_done, then walker, geom_engine, or tri_feeder
+  logic p2_is_walker, p2_is_geom;
+  assign p2_is_walker        = walker_owns && !w_geom_owns_p2;
+  assign p2_is_geom          = geom_owns && (!walker_owns || w_geom_owns_p2);
+  assign m_valid[2]          = boot_done ? (p2_is_walker ? w_req_valid : (p2_is_geom ? g_req_valid : f_req_valid)) : boot_req_valid;
+  assign m_we[2]             = boot_done ? 1'b0        : boot_req_we;
+  assign m_addr[2*25 +: 25]  = boot_done ? (p2_is_walker ? w_req_addr  : (p2_is_geom ? g_req_addr  : f_req_addr))  : boot_req_addr;
+  assign m_len[2*8 +: 8]     = boot_done ? (p2_is_walker ? w_req_len   : (p2_is_geom ? g_req_len   : f_req_len))   : boot_req_len;
+  assign m_wdata[2*8 +: 8]   = boot_done ? 8'h00       : boot_wdata;
+  assign f_req_ready         = boot_done && !geom_owns && m_ready[2];
+  assign f_rvalid            = boot_done && !geom_owns && m_rvalid[2];
+  assign f_done              = boot_done && !geom_owns && m_done[2];
+  assign g_req_ready         = boot_done && p2_is_geom && m_ready[2];
+  assign g_rvalid            = boot_done && p2_is_geom && m_rvalid[2];
+  assign g_done              = boot_done && p2_is_geom && m_done[2];
+  assign w_req_ready         = boot_done && p2_is_walker && m_ready[2];
+  assign w_rvalid            = boot_done && p2_is_walker && m_rvalid[2];
+  assign w_done              = boot_done && p2_is_walker && m_done[2];
+  assign boot_req_ready      = !boot_done && m_ready[2];
+  assign boot_wready         = !boot_done && m_wready[2];
+  assign boot_rvalid         = !boot_done && m_rvalid[2];
+  assign boot_mdone          = !boot_done && m_done[2];
+
+  // Port 3 write-combine bridge
+  port3_wc u_p3 (.clk(clk_core), .rst_n(rst_core_n),
+    .wr(p3_wr), .wr_addr(p3_addr), .wr_data(p3_wdata), .wr_ack(p3_wr_ack), .flush(p3_flush),
+    .rd(p3_rd), .rd_addr(p3_addr), .rd_ack(p3_rd_ack), .rd_data(p3_rd_data), .busy(p3_busy),
+    .req_valid(m_valid[3]), .req_ready(m_ready[3]), .req_we(m_we[3]), .req_addr(m_addr[3*25 +: 25]),
+    .req_len(m_len[3*8 +: 8]), .wdata(m_wdata[3*8 +: 8]), .wready(m_wready[3]), .rdata(m_rdata),
+    .rvalid(m_rvalid[3]), .done(m_done[3]));
+
+  // P4 mux: 4bpp texel cache (when active) or external spare port
+  logic        t_m_valid, t_m_ready, t_m_rvalid, t_m_done;
+  logic [24:0] t_m_addr;
+  logic [7:0]  t_m_len;
+  generate if (STAGE_B_EN) begin : g_tex
+    tex_fetch u_tex (
+      .clk(clk_core), .rst_n(rst_core_n), .frame_clear(tex_frame_clr),
+      .req_valid(tex_req_v), .tex_base(obj_tex_base), .req_u(tex_u), .req_v(tex_v),
+      .resp_valid(tex_resp_v), .texel_data(tex_data), .busy(tex_busy),
+      .m_req_valid(t_m_valid), .m_req_ready(t_m_ready), .m_req_addr(t_m_addr), .m_req_len(t_m_len),
+      .m_rvalid(t_m_rvalid), .m_rdata(m_rdata), .m_done(t_m_done)
+    );
+  end else begin : g_notex
+    assign tex_resp_v = 1'b0; assign tex_data = 4'd0; assign tex_busy = 1'b0;
+    assign t_m_valid = 1'b0; assign t_m_addr = '0; assign t_m_len = '0;
+    logic unused_tex;
+    assign unused_tex = ^{tex_frame_clr, tex_req_v, tex_u, tex_v, t_m_ready, t_m_rvalid, t_m_done};
+  end endgenerate
+
+  logic p4_busy, p4_is_tex, use_tex_p4;
+  always_ff @(posedge clk_core or negedge rst_core_n)
+    if (!rst_core_n) begin p4_busy <= 1'b0; p4_is_tex <= 1'b0; end
+    else begin
+      if (!p4_busy && m_valid[4] && m_ready[4]) begin
+        p4_busy   <= 1'b1;
+        p4_is_tex <= STAGE_B_EN && t_m_valid;
+      end else if (p4_busy && m_done[4]) begin
+        p4_busy <= 1'b0;
+      end
+    end
+  assign use_tex_p4         = STAGE_B_EN && (p4_busy ? p4_is_tex : t_m_valid);
+  assign m_valid[4]         = use_tex_p4 ? t_m_valid : p4_req_valid;
+  assign m_we[4]            = use_tex_p4 ? 1'b0      : p4_req_we;
+  assign m_addr[4*25 +: 25] = use_tex_p4 ? t_m_addr  : p4_req_addr;
+  assign m_len[4*8 +: 8]    = use_tex_p4 ? t_m_len   : p4_req_len;
+  assign m_wdata[4*8 +: 8]  = use_tex_p4 ? 8'h00     : p4_wdata;
+  assign t_m_ready          = use_tex_p4 && m_ready[4];
+  assign t_m_rvalid         = p4_busy && p4_is_tex && m_rvalid[4];
+  assign t_m_done           = p4_busy && p4_is_tex && m_done[4];
+  assign p4_req_ready       = !use_tex_p4 && m_ready[4];
+  assign p4_wready          = (!p4_busy || !p4_is_tex) && m_wready[4];
+  assign p4_rvalid          = p4_busy && !p4_is_tex && m_rvalid[4];
+  assign p4_done            = p4_busy && !p4_is_tex && m_done[4];
+
+  // Status & debug outputs
+  logic ur_sticky;
+  always_ff @(posedge clk_core or negedge rst_core_n)
+    if (!rst_core_n) ur_sticky <= 1'b0; else if (evt_underrun) ur_sticky <= 1'b1;
+  assign dbg_ids = {flash_jedec, flash_sr2, flash_sr1, ram_a_id, ram_b_id};
+  assign dbg_frame_done = frame_done;
+  assign dbg_underrun = ur_sticky;
+  assign status = {23'd0, geom_busy || walker_busy, boot_done, flash_sr2[1], rfifo_full, ur_sticky, swap_pending, front,
+                   raster_busy, mem_ready};
+
+  logic unused;
+  assign unused = ^{m_wready[0], m_wready[2], ctrl[31:24], ctrl[11], feed_cfg[31:1], raw_op[16:8],
+                    g_obj_done, obj_az, obj_sp_az, obj_shader_sel, tex_busy};
+endmodule
+`default_nettype wire

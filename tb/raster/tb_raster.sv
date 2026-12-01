@@ -1,0 +1,61 @@
+// raster_top + mem_fake + word ROM feeding the raster FIFO + automatic buffer swaps.
+// After each frame_done the back buffer is written to frame_<n>.mem.
+`timescale 1ns/1ps
+`default_nettype none
+module tb_raster #(
+  parameter        WORDS = "words.mem",
+  parameter int    NWORDS = 1,
+  parameter int    JITTER = 0,
+  parameter bit    CLR_C = 1'b1,
+  parameter bit    CLR_Z = 1'b1,
+  parameter logic [255:0] SHPROG = '0,
+  parameter int    SHLEN = 0,
+  parameter bit    UV_EN = 1'b0,
+  parameter bit    BAYER2_EN = 1'b0,
+  parameter bit    TEX_JITTER_EN = 1'b0
+) (input wire logic rst_n);
+  logic clk = 1'b0;
+  always #10 clk = ~clk;
+
+  logic [31:0] rom [0:NWORDS-1];
+  initial $readmemh(WORDS, rom);
+  integer rp = 0;
+  logic rf_valid, rf_ready;
+  assign rf_valid = (rp < NWORDS);
+  always @(posedge clk) if (rst_n && rf_valid && rf_ready) rp <= rp + 1;
+
+  logic front = 1'b0, swap_ack = 1'b0, frame_done, busy;
+  logic [31:0] cycles;
+  logic req_valid, req_ready, req_we, wready, rvalid, done;
+  logic [24:0] req_addr;
+  logic [7:0] req_len, wdata, rdata;
+
+  integer nframe = 0;
+  // UV_EN is overridden only when set, so the default case also instantiates a synthesized
+  // netlist (no parameters) for the gate-level tests
+`define RT_PORTS (.clk, .rst_n, .run(1'b1), .swap_ack, .frame_done, .busy, .at_hdr(), .cycles,   .shader_prog(SHPROG), .shader_len(6'(SHLEN)), .frame_num(8'(nframe)),   .back_base(front ? 25'h100_0000 : 25'h101_0000), .z_base(25'h102_0000),   .clear_color_en(CLR_C), .clear_z_en(CLR_Z), .clear_color(4'd0), .clear_z(8'hFF),   .bayer2_en(BAYER2_EN),   .tex_jitter_en(TEX_JITTER_EN),   .rf_valid, .rf_data(rom[rp < NWORDS ? rp : 0]), .rf_ready,   .tex_frame_clear(), .tex_req_valid(), .tex_u(), .tex_v(), .tex_resp_valid(1'b0), .tex_data(4'd0),   .req_valid, .req_ready, .req_we, .req_addr, .req_len, .wdata, .wready, .rdata, .rvalid, .done);
+  generate if (UV_EN) begin : g_uv
+    raster_top #(.UV_EN(1'b1)) dut `RT_PORTS
+  end else begin : g_rt
+    raster_top dut `RT_PORTS
+  end endgenerate
+`undef RT_PORTS
+
+  mem_fake #(.JITTER(JITTER)) mem (.clk, .rst_n, .req_valid, .req_ready, .req_we, .req_addr,
+    .req_len, .wdata, .wready, .rdata, .rvalid, .done);
+
+  string fname;
+  always @(posedge clk) begin
+    swap_ack <= 1'b0;
+    if (frame_done) begin
+      fname = $sformatf("frame_%0d.mem", nframe);
+      if (front) $writememh(fname, mem.mem, 32'h00000, 32'h0EFFF);
+      else       $writememh(fname, mem.mem, 32'h10000, 32'h1EFFF);
+      $display("frame %0d done, %0d cycles", nframe, cycles);
+      nframe = nframe + 1;
+      front <= ~front;
+      swap_ack <= 1'b1;
+    end
+  end
+endmodule
+`default_nettype wire
