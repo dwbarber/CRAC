@@ -1,0 +1,46 @@
+//include third party directories
++incdir+../../third_party/psram_model/rtl/aps6404l_defs.vh
++incdir+../../third_party/psram_model/rtl/aps6404l.v
+
+//define targets
++define+TARGET_ASIC
++define+TARGET_FLIST
++define+TARGET_IHP13
++define+TARGET_RTL
++define+TARGET_SYNTHESIS
++define+VERILATOR=1
++define+SYNTHESIS=1
++define+COMMON_CELLS_ASSERTS_OFF=1
+
+//HDL files
+../../rtl/boot/boot_fsm.sv
+../../rtl/chip/chip.sv
+../../rtl/chip/crac_chip_core.sv
+../../rtl/common/async_fifo.sv
+../../rtl/common/pusle_sync.sv
+../../rtl/common/rst_sync.sv
+../../rtl/common/sync_fifo.sv
+../../rtl/common/sync2.sv
+../../rtl/csr/crac_csr.sv
+../../rtl/csr/csr_arb.sv
+../../rtl/csr/spi_csr.sv
+../../rtl/display/display_top.sv
+../../rtl/display/palette.sv
+../../rtl/display/pix_out.sv
+../../rtl/display/scanout_dma.sv
+../../rtl/display/vga_timing.sv
+../../rtl/feeder/tri_feeder.sv
+../../rtl/geom/geom_engine.sv
+../../rtl/pad/snes_pad.sv
+../../rtl/pkg/crac_mem_pkg.sv
+../../rtl/pkg/crac_pkg.sv
+../../rtl/psram_ctrl/mem_init.sv
+../../rtl/psram_ctrl/mem_port_split.sv
+../../rtl/psram_ctrl/port3_wc.sv
+../../rtl/psram_ctrl/psram_ctrl.sv
+../../rtl/psram_ctrl/qpi_phy.sv
+../../rtl/raster/raster_div.sv
+../../rtl/raster/raster_top.sv
+../../rtl/raster/shader_core.sv
+//../../rtl/crac_core.sv
+//../../rtl/crac_top.sv
