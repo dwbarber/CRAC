@@ -111,41 +111,41 @@ module boot_fsm #(
             if (hdr_err != 4'd0) begin err <= hdr_err; bst <= B_CTRL; end
             else begin
               widx <= widx + 1'b1;
-              `BOOT_MEM(1'b0, IMG_BASE + {19'd0, widx + 4'd1, 2'b00});
+              `BOOT_MEM(1'b0, (IMG_BASE + {19'd0, widx + 4'd1, 2'b00}));
               if (widx == 4'd3) begin bi <= '0; bst <= B_PAL; end
             end
           end
           B_PAL: begin
-            `BOOT_CSR(crac_pkg::CSR_PALETTE0 + {6'd0, widx[1:0], bi, 2'b00}, {26'd0, w[8*bi +: 6]})
+            `BOOT_CSR((crac_pkg::CSR_PALETTE0 + {6'd0, widx[1:0], bi, 2'b00}), ({26'd0, w[8*bi +: 6]}))
             bi <= bi + 1'b1;
             if (bi == 2'd3) bst <= B_PAL_RD;
           end
           B_PAL_RD: begin
             widx <= widx + 1'b1;
-            `BOOT_MEM(1'b0, IMG_BASE + {19'd0, widx + 4'd1, 2'b00})
+            `BOOT_MEM(1'b0, (IMG_BASE + {19'd0, widx + 4'd1, 2'b00}))
             bst <= (widx == 4'd7) ? B_SHD : B_PAL;
           end
           B_SHD: begin
-            `BOOT_CSR(crac_pkg::CSR_SHADER_PROG0 + {7'd0, widx[2:0], 2'b00}, w)
+            `BOOT_CSR((crac_pkg::CSR_SHADER_PROG0 + {7'd0, widx[2:0], 2'b00}), w)
             bst <= B_SHD_RD;
           end
           B_SHD_RD: begin
             widx <= widx + 1'b1;
             if (widx == 4'd15) bst <= B_SLEN;
-            else begin `BOOT_MEM(1'b0, IMG_BASE + {19'd0, widx + 4'd1, 2'b00}) bst <= B_SHD; end
+            else begin `BOOT_MEM(1'b0, (IMG_BASE + {19'd0, widx + 4'd1, 2'b00})) bst <= B_SHD; end
           end
           B_SLEN: begin
-            `BOOT_CSR(crac_pkg::CSR_SHADER_LEN, {26'd0, slen});
+            `BOOT_CSR(crac_pkg::CSR_SHADER_LEN, ({26'd0, slen}));
             off <= '0; bst <= B_COPY_RD;
           end
           B_COPY_RD:
             if (off >= size) bst <= geom ? B_NTRI : B_CTRL;
-            else begin `BOOT_MEM(1'b0, IMG_BASE + 25'h40 + {1'b0, off}); bst <= B_COPY_WR; end
+            else begin `BOOT_MEM(1'b0, (IMG_BASE + 25'h40 + {1'b0, off})); bst <= B_COPY_WR; end
           B_COPY_WR: begin
-            `BOOT_MEM(1'b1, DST_BASE + {1'b0, off}); off <= off + 24'd4; bst <= B_COPY_RD;
+            `BOOT_MEM(1'b1, (DST_BASE + {1'b0, off})); off <= off + 24'd4; bst <= B_COPY_RD;
           end
-          B_NTRI: begin `BOOT_CSR(crac_pkg::CSR_NTRI, {20'd0, ntri}); bst <= B_DIST; end
-          B_DIST: begin `BOOT_CSR(crac_pkg::CSR_DIST, {16'd0, cam_dist}); bst <= B_CTRL; end
+          B_NTRI: begin `BOOT_CSR(crac_pkg::CSR_NTRI, ({20'd0, ntri})); bst <= B_DIST; end
+          B_DIST: begin `BOOT_CSR(crac_pkg::CSR_DIST, ({16'd0, cam_dist})); bst <= B_CTRL; end
           B_CTRL: begin
             `BOOT_CSR(crac_pkg::CSR_CTRL, (err != 4'd0) ? CTRL_BARS : (geom ? CTRL_GEOM : CTRL_RUN));
             bst <= B_DONE;
