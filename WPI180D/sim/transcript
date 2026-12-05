@@ -1,0 +1,47 @@
+# vsim -c tbtop -t 1ns -voptargs="+acc" -do "run -all; quit;" 
+# Start time: 14:23:44 on Oct 01,2026
+# //  ModelSim DE 10.6g Aug  2 2019 Linux 3.10.0-1160.119.1.el7.x86_64
+# //
+# //  Copyright 1991-2019 Mentor Graphics Corporation
+# //  All Rights Reserved.
+# //
+# //  ModelSim DE and its associated documentation contain trade
+# //  secrets and commercial or financial information that are the property of
+# //  Mentor Graphics Corporation and are privileged, confidential,
+# //  and exempt from disclosure under the Freedom of Information Act,
+# //  5 U.S.C. Section 552. Furthermore, this information
+# //  is prohibited from disclosure under the Trade Secrets Act,
+# //  18 U.S.C. Section 1905.
+# //
+# Loading work.tbtop
+# Loading work.top
+# ** Warning: (vsim-3017) tbtop.v(20): [TFMPC] - Too few port connections. Expected 11, found 7.
+#    Time: 0 ns  Iteration: 0  Instance: /tbtop/gcd_inst File: ../rtl/top.v
+# ** Warning: (vsim-3722) tbtop.v(20): [TFMPC] - Missing connection for port 'scan_en_i'.
+# ** Warning: (vsim-3722) tbtop.v(20): [TFMPC] - Missing connection for port 'scan_mode_i'.
+# ** Warning: (vsim-3722) tbtop.v(20): [TFMPC] - Missing connection for port 'tdi_i'.
+# ** Warning: (vsim-3722) tbtop.v(20): [TFMPC] - Missing connection for port 'tdo_o'.
+# run -all
+# PASS: GCD(48, 18) = 6
+# PASS: GCD(56, 42) = 14
+# PASS: GCD(10, 25) = 5
+# PASS: GCD(100, 80) = 20
+# PASS: GCD(7, 13) = 1
+# PASS: GCD(0, 7) = 7
+# PASS: GCD(7, 0) = 7
+# PASS: GCD(0, 0) = 0
+# PASS: GCD(1023, 1022) = 1
+# PASS: GCD(1000, 750) = 250
+# PASS: GCD(0, 0) = 0
+# PASS: GCD(1023, 0) = 1023
+# PASS: GCD(0, 1023) = 1023
+# PASS: GCD(996, 996) = 996
+# PASS: GCD(999, 333) = 333
+# PASS: GCD(1023, 341) = 341
+# PASS: GCD(1000, 625) = 125
+# PASS: GCD(847, 539) = 77
+# All test cases completed.
+# ** Note: $finish    : tbtop.v(87)
+#    Time: 11065 ns  Iteration: 0  Instance: /tbtop
+# End time: 14:23:44 on Oct 01,2026, Elapsed time: 0:00:00
+# Errors: 0, Warnings: 5
