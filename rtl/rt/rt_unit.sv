@@ -175,6 +175,7 @@ module rt_unit #(
   logic [15:0]        cam_tmax;
   logic [16:0]        sh_m;                     // max |L_c|
   logic [17:0]        sh_pow2;                  // 2^(17-n)
+  logic signed [16:0] sh_l_q [0:2];             // registered L_c = light_c - P_c from S_SH_LMAX
 
   assign busy = (st != S_IDLE);
 
@@ -303,9 +304,9 @@ module rt_unit #(
       mul_a = {9'd0, t_max};
       mul_b = {sh_d_c[15], sh_d_c};
     end else if (FE && (st == S_SH_DIR)) begin
-      // L_c * 2^(17-n)
+      // L_c * 2^(17-n) using sh_l_q registered during S_SH_LMAX
       mul_a = {7'd0, sh_pow2};
-      mul_b = sh_l;
+      mul_b = (sh_ax == 2'd0) ? sh_l_q[0] : ((sh_ax == 2'd1) ? sh_l_q[1] : sh_l_q[2]);
     end
   end
   assign mul_p = mul_a * mul_b;
@@ -473,7 +474,7 @@ module rt_unit #(
       pix_x <= 10'd0; pix_y <= 9'd0;
       for (int i = 0; i < 3; i++) begin
         cam_pos[i] <= 16'sd0; cam_blc[i] <= 16'sd0; cam_rh[i] <= 16'sd0;
-        cam_rv[i]  <= 16'sd0; cam_lt[i]  <= 16'sd0;
+        cam_rv[i]  <= 16'sd0; cam_lt[i]  <= 16'sd0; sh_l_q[i] <= 17'sd0;
       end
       cam_tmax <= 16'd0; sh_m <= 17'd0; sh_pow2 <= 18'd0;
     end else begin
@@ -967,7 +968,7 @@ module rt_unit #(
               cam_rv[k]  <= $signed({io_buf[18 + k*2 + 1], io_buf[18 + k*2]});
               cam_lt[k]  <= $signed({io_buf[24 + k*2 + 1], io_buf[24 + k*2]});
             end
-            cam_tmax <= {m_rdata, io_buf[30]};
+            cam_tmax <= {(m_rvalid ? m_rdata : io_buf[31]), io_buf[30]};
             pix_x    <= {1'b0, sp_x0h, 1'b0};
             pix_y    <= {1'b0, sp_y0};
             hit_ptr  <= hit_base;
@@ -1021,7 +1022,7 @@ module rt_unit #(
           end
           if (m_done) begin
             t_max     <= {io_buf[1], io_buf[0]};
-            ray_flags <= {m_rdata, io_buf[2]};
+            ray_flags <= {(m_rvalid ? m_rdata : io_buf[3]), io_buf[2]};
             mt_step   <= 5'd0;
             st        <= S_RG_CALC;
           end
@@ -1045,9 +1046,12 @@ module rt_unit #(
         // F5. m = max |light_c - P_c| (3 clk), then n = bitlen(m), 2^(17-n), t_max_s
         S_SH_LMAX: if (FE) begin
           if (mt_step == 5'd0) begin
-            sh_m    <= sh_l_abs;
-            mt_step <= mt_step + 5'd1;
+            sh_l_q[0] <= sh_l;
+            sh_m      <= sh_l_abs;
+            mt_step   <= mt_step + 5'd1;
           end else if (mt_step != 5'd3) begin
+            if (mt_step == 5'd1) sh_l_q[1] <= sh_l;
+            else                 sh_l_q[2] <= sh_l;
             if (sh_l_abs > sh_m) sh_m <= sh_l_abs;
             mt_step <= mt_step + 5'd1;
           end else begin
