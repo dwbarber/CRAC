@@ -424,6 +424,81 @@ def build_rt_shade_kernel() -> list[int]:
     return p
 
 
+BLUR_DIV9_MUL = 57     # floor(s * 57 / 512) == floor(s / 9) for s in 0..135 (9 nibbles)
+BLUR_DIV9_SHIFT = 9
+
+
+def build_blur3x3_kernel() -> list[int]:
+    """3x3 box blur of a packed 4 bpp framebuffer region (one thread per output byte = pixel pair).
+
+    Dispatch: grid = (w/2, h). base0 = source byte one row above and one byte left of the region's
+    first byte (the 1-pixel border is read, never written); base1 = destination byte of the region.
+    Args: arg0 = stride in bytes (source and destination), arg1..arg3 unused.
+    Pixel (2tx, ty) = floor(sum of the 3x3 nibbles around it / 9); the even pixel is the low nibble.
+    Per source row k: b0 = byte tx-1 (its high nibble is pixel 2tx-1), b1 = byte tx, b2 = byte tx+1
+    (its low nibble is pixel 2tx+2); acc0 += hi(b0) + lo(b1) + hi(b1), acc1 += lo(b1) + hi(b1) + lo(b2).
+    """
+    p = [
+        enc_mul(1, 1, 4),                # 0  r1 = ty*stride
+        enc_alu(ALU_ADD, 0, 0, 1),       # 1  r0 = off (row ty-1, byte tx-1 relative to base0)
+        enc_ldi(2, 0),                   # 2  acc0
+        enc_ldi(3, 0),                   # 3  acc1
+        enc_ldi(5, 3),                   # 4  rows left
+        enc_ldi(1, 0),                   # 5  zero
+        enc_ldg8(6, 0, 0),               # 6  LOOP: b0
+        enc_ldi(7, 4),                   # 7
+        enc_alu(ALU_SHR, 6, 6, 7),       # 8  hi(b0)
+        enc_alu(ALU_ADD, 2, 2, 6),       # 9
+        enc_addi(6, 0, 2),               # 10
+        enc_ldg8(6, 0, 6),               # 11 b2
+        enc_ldi(7, 15),                  # 12
+        enc_alu(ALU_AND, 6, 6, 7),       # 13 lo(b2)
+        enc_alu(ALU_ADD, 3, 3, 6),       # 14
+        enc_addi(6, 0, 1),               # 15
+        enc_ldg8(6, 0, 6),               # 16 b1
+        enc_ldi(7, 15),                  # 17
+        enc_alu(ALU_AND, 7, 6, 7),       # 18 lo(b1)
+        enc_alu(ALU_ADD, 2, 2, 7),       # 19
+        enc_alu(ALU_ADD, 3, 3, 7),       # 20
+        enc_ldi(7, 4),                   # 21
+        enc_alu(ALU_SHR, 6, 6, 7),       # 22 hi(b1)
+        enc_alu(ALU_ADD, 2, 2, 6),       # 23
+        enc_alu(ALU_ADD, 3, 3, 6),       # 24
+        enc_alu(ALU_ADD, 0, 0, 4),       # 25 next source row
+        enc_addi(5, 5, -1),              # 26
+        enc_cmp(CMP_NE, 5, 1),           # 27
+        enc_br(BR_TRUE, 6),              # 28
+        enc_ldi(6, BLUR_DIV9_MUL),       # 29
+        enc_mul(2, 2, 6),                # 30
+        enc_mul(3, 3, 6),                # 31
+        enc_ldi(7, BLUR_DIV9_SHIFT),     # 32
+        enc_alu(ALU_SHR, 2, 2, 7),       # 33 pixel 2tx
+        enc_alu(ALU_SHR, 3, 3, 7),       # 34 pixel 2tx+1
+        enc_ldi(7, 4),                   # 35
+        enc_alu(ALU_SHL, 3, 3, 7),       # 36
+        enc_alu(ALU_OR, 2, 2, 3),        # 37 packed byte
+        enc_alu(ALU_SUB, 0, 0, 4),       # 38 back to row ty
+        enc_alu(ALU_SUB, 0, 0, 4),       # 39
+        enc_alu(ALU_SUB, 0, 0, 4),       # 40 r0 = ty*stride + tx
+        enc_stg8(2, 1, 0),               # 41 BASE1[ty*stride + tx]
+        enc_exit(),                      # 42
+    ]
+    assert len(p) == 43
+    return p
+
+
+def blur3x3_ref(img, x0: int, y0: int, w: int, h: int):
+    """Reference for build_blur3x3_kernel: (h, w) uint8 nibbles, floor(3x3 sum / 9) around img[y0+j, x0+i]
+    (img = palette indices, (rows, cols) with the 1-pixel border present)."""
+    import numpy as np
+    a = np.asarray(img, dtype=np.int32)
+    out = np.zeros((h, w), np.uint8)
+    for j in range(h):
+        for i in range(w):
+            out[j, i] = a[y0 + j - 1:y0 + j + 2, x0 + i - 1:x0 + i + 2].sum() // 9
+    return out
+
+
 def prog_bytes(prog: list[int]) -> bytes:
     """Little-endian 16-bit instruction words (COMP_PDATA load order)."""
     return b"".join((w & 0xFFFF).to_bytes(2, "little") for w in prog)

@@ -15,6 +15,7 @@ from pathlib import Path
 from cracmodel import cmdproc as cp
 from cracmodel import compute as cm
 from cracmodel import copy_engine as ce
+from cracmodel import raster
 from cracmodel import rt_unit as rt
 from cracmodel import tensor_mac as tm
 from cracmodel.csr import CRAC_ID, CSR
@@ -84,6 +85,22 @@ def build_lib() -> ctypes.CDLL:
     return lib
 
 
+def build_demo(name: str) -> ctypes.CDLL:
+    """Host build of sw/demos/<name>.c + libcrac; the demo's main is <name>_main."""
+    BUILD.mkdir(parents=True, exist_ok=True)
+    so = BUILD / f"demo_{name}.so"
+    srcs = [LIB_DIR / "crac.c", DEMO_DIR / f"{name}.c"]
+    deps = srcs + [LIB_DIR / "crac.h", LIB_DIR / "crac_regs.h", Path(__file__),
+                   *DEMO_DIR.glob("*.h")]
+    if not so.exists() or so.stat().st_mtime < max(p.stat().st_mtime for p in deps):
+        subprocess.run(["gcc", "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
+                        "-DCRAC_HOST", f"-I{LIB_DIR}", f"-I{DEMO_DIR}", *map(str, srcs), "-o", str(so)],
+                       check=True)
+    lib = ctypes.CDLL(str(so))
+    getattr(lib, f"{name}_main").restype = ctypes.c_int
+    return lib
+
+
 class HostDevice:
     """CSR + PSRAM model behind the host hooks. Install with dev.attach(lib)."""
 
@@ -103,6 +120,8 @@ class HostDevice:
         self.t_min = rt.T_MIN_RESET
         self.ready_after = ram_ready_after       # STATUS polls before mem_ready
         self.wptr_writes = 0
+        self.raster_words = []                   # RASTER_PUSH words of the frame being built
+        self.frames = []                         # (240, 320) index images, one per END_FRAME
         self._wr = WR_FN(self.wr)
         self._rd = RD_FN(self.rd)
 
@@ -200,7 +219,17 @@ class HostDevice:
 
     def csr_write(self, a: int, v: int) -> None:
         self.regs[a] = v
-        if a == CSR["COPY_CTRL"] and v & 1:
+        if a == CSR["RASTER_PUSH"]:
+            if v == cp.END_FRAME_WORD:
+                tris = raster.split_frames(self.raster_words + [v])[0]
+                c = self.r("CTRL")
+                fb, _ = raster.Renderer(clear_color=(c >> 12) & 15, clear_z=(c >> 16) & 0xFF,
+                                        clear_color_en=bool(c & 0x10), clear_z_en=bool(c & 0x20)).frame(tris)
+                self.frames.append(fb)
+                self.raster_words = []
+            else:
+                self.raster_words.append(v)
+        elif a == CSR["COPY_CTRL"] and v & 1:
             n = self.r("COPY_LEN") & 0xFFFFF
             if v & 2:
                 ce.fill_bytes(self.mem, self.r("COPY_SRC"), self.off(self.r("COPY_DST")), n)
