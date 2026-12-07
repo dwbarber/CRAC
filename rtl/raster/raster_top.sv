@@ -15,6 +15,7 @@ module raster_top #(
   output logic             frame_done,
   output logic             busy,
   output logic             at_hdr,
+  output logic             dbg_sh_active,
   output logic [31:0]      cycles,
   input  wire logic [24:0] back_base,
   input  wire logic [24:0] z_base,
@@ -354,8 +355,9 @@ module raster_top #(
       if (UV_EN) begin urow <= '0; gxu <= '0; gyu <= '0; vrow <= '0; gxv <= '0; gyv <= '0; end \
       su <= 6'd22; \
     end
-  assign at_hdr   = (st == S_HDR);
-  assign rf_ready = (st == S_HDR) || (st == S_VTX) || (st == S_SKIP);
+  assign at_hdr        = (st == S_HDR);
+  assign dbg_sh_active = sh_active;
+  assign rf_ready      = (st == S_HDR) || (st == S_VTX) || (st == S_SKIP);
   logic [31:0] cyc;
 
   always_ff @(posedge clk or negedge rst_n)

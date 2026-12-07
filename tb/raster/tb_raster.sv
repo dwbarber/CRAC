@@ -67,7 +67,7 @@ module tb_raster #(
   integer nframe = 0;
   // Parameters are overridden only when set, so the default case also instantiates a synthesized
   // netlist (no parameters) for the gate-level tests
-`define RT_PORTS (.clk, .rst_n, .run(1'b1), .swap_ack, .frame_done, .busy, .at_hdr(), .cycles, \
+`define RT_PORTS (.clk, .rst_n, .run(1'b1), .swap_ack, .frame_done, .busy, .at_hdr(), .dbg_sh_active(), .cycles, \
   .shader_prog(SHPROG), .shader_len(6'(SHLEN)), .frame_num(8'(nframe)), \
   .back_base(front ? 25'h100_0000 : 25'h101_0000), .z_base(25'h102_0000), \
   .clear_color_en(CLR_C), .clear_z_en(CLR_Z), .clear_color(4'd0), .clear_z(8'hFF), \
