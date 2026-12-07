@@ -86,7 +86,7 @@ reports:
 
 # Test groups: disjoint, together they are the whole suite (tb/pkg/test_test_groups.py checks).
 TEST_FAST   := model/tests tb/pkg tb/sync2 tb/async_fifo tb/raster_div tb/shader tb/feeder tb/geom \
-               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/perf tb/tex_fetch tb/psram_bus2 tb/anim tb/cmdproc tb/croc tb/copy tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap tb/overlay_csr tb/libcrac
+               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/perf tb/tex_fetch tb/psram_bus2 tb/anim tb/cmdproc tb/croc tb/copy tb/client_mux tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap tb/overlay_csr tb/libcrac
 TEST_MEM    := tb/psram_ctrl
 TEST_PIXEL  := tb/display tb/overlay tb/raster tb/fpga_top tb/simframe tb/top_raster tb/top_gpu
 TEST_SYSTEM := tb/core tb/fpga_full tb/rt_frame tb/fw_rt tb/fw_demo tb/croc_real
@@ -95,7 +95,7 @@ PYTEST      := $(PY) -m pytest -q -p no:warnings -rfE
 
 CROC_DIR    ?= $(firstword $(wildcard third_party/croc $(shell git rev-parse --git-common-dir 2>/dev/null)/../third_party/croc))
 
-.PHONY: test-fast test-mem test-pixel test-system test-chip test-gl test-mipmap test-rt-frame rt-frame-png test-overlay test-fw test-croc-real
+.PHONY: test-fast test-mem test-pixel test-system test-chip test-gl test-mipmap test-rt-frame rt-frame-png test-overlay test-fw test-extra test-croc-real
 test-fast:   ; $(PYTEST) $(TEST_FAST)
 test-mem:    ; $(PYTEST) $(TEST_MEM)
 test-pixel:  ; $(PYTEST) $(TEST_PIXEL)
@@ -113,6 +113,8 @@ test-croc-real:
 	else \
 	  echo "SKIP test-croc-real: pulp-platform/croc not found (set CROC_DIR or clone into third_party/croc)"; \
 	fi
+# Extra unit-level coverage for 08 and 11..16 (client_mux, cmd_proc, copy, compute, MT, tensor, RT, mipmap)
+test-extra:  ; $(PYTEST) tb/client_mux tb/cmdproc/test_cmdproc_extra.py tb/copy/test_copy_extra.py tb/compute/test_compute_extra.py tb/shader_mt/test_shader_mt_extra.py tb/tensor/test_tensor_extra.py tb/rt/test_rt_extra.py tb/mipmap/test_mipmap_extra.py
 # Golden-model RT demo frame (raygen -> shadow -> shade kernel), 320x240 RGB preview PNG
 RT_FRAME_PNG ?= build/rt_frame/model.png
 rt-frame-png: ; $(PY) scripts/rt_frame.py --out $(RT_FRAME_PNG)

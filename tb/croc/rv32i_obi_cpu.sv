@@ -3,9 +3,10 @@
 `timescale 1ns/1ps
 `default_nettype none
 module rv32i_obi_cpu #(
-  parameter logic [31:0] RESET_PC = 32'h1000_0000,
-  parameter string       INIT_HEX = "boot_ring.hex",
-  parameter int          SRAM_WORDS = 1024     // power of two; SRAM at RESET_PC, status words at the top
+  parameter logic [31:0] RESET_PC   = 32'h1000_0000,
+  parameter string       INIT_HEX   = "boot_ring.hex",
+  parameter int          SRAM_WORDS = 1024,    // power of two; SRAM at RESET_PC, status words at the top
+  parameter logic [31:0] SRAM_INIT  = 32'd0    // pre-fill value before $readmemh (nonzero tests .bss clear)
 ) (
   input  wire logic        clk,
   input  wire logic        rst_n,
@@ -29,7 +30,7 @@ module rv32i_obi_cpu #(
   logic [3:0]  aid_cnt;
 
   initial begin
-    for (int i = 0; i < SRAM_WORDS; i++) sram[i] = 32'd0;
+    for (int i = 0; i < SRAM_WORDS; i++) sram[i] = SRAM_INIT;
     $readmemh(INIT_HEX, sram);
   end
   assign sentinel = sram[SRAM_WORDS-2]; // 0x1000_0FF8 for 4 KiB

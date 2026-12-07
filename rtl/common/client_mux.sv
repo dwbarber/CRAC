@@ -80,7 +80,7 @@ module client_mux #(
     if (busy || any_req) begin
       for (int i = 0; i < N; i++) begin
         if (cur == i[SW-1:0]) begin
-          m_valid     = c_valid[i];
+          m_valid     = !busy && c_valid[i];
           m_we        = c_we[i];
           m_addr      = c_addr[i*25 +: 25];
           m_len       = c_len[i*8 +: 8];
@@ -96,8 +96,8 @@ module client_mux #(
 
   logic [SW-1:0] next_rr;
   always @(*) begin
-    if (sel + {{(SW-1){1'b0}}, 1'b1} >= N[SW-1:0]) next_rr = '0;
-    else                                           next_rr = sel + {{(SW-1){1'b0}}, 1'b1};
+    if ({1'b0, sel} + {{SW{1'b0}}, 1'b1} >= N[SW:0]) next_rr = '0;
+    else                                             next_rr = sel + {{(SW-1){1'b0}}, 1'b1};
   end
 
   always_ff @(posedge clk or negedge rst_n) begin

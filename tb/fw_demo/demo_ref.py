@@ -96,8 +96,8 @@ def ref_blur() -> dict:
         blur=cm.blur3x3_ref(img, 2, 1, 2 * gw, gh_))
 
 
-def ref_story() -> dict:
-    m = sm.build()
+def ref_story(model: sm.StoryModel | None = None) -> dict:
+    m = sm.build() if model is None else model
     text, mem = sm.generate_mac(m)
     assert text == sm.generate_ref(m)
     pre = dict(FONT)
@@ -112,6 +112,12 @@ def ref_story() -> dict:
                ("bufs", sm.X_OFF, sm.Y2_OFF + 4 * v - 1)],
         want={"ovl": overlay((1, 1, "INT8 MAC STORY"), (1, 3, sm.PHRASE[:2] + text)),
               "text": tbytes, "bufs": bytes(mem[sm.X_OFF:sm.Y2_OFF + 4 * v])})
+
+
+def ref_story_stories260k() -> tuple[dict, str]:
+    """Golden ref for sw/demos/story.hex preloaded with quantized stories260K weight slices."""
+    m, src = sm.from_stories260k_slice()
+    return ref_story(m), src
 
 
 PONG_FRAMES = 4
@@ -129,3 +135,45 @@ def ref_pong(nframes: int = PONG_FRAMES, script: int = PONG_SCRIPT) -> dict:
         frames.append(fb)
     return dict(preload={}, w0=(g.ball_x & 0xFFFF) | (g.ball_y << 16), w1=g.p1_y | (g.p2_y << 16),
                 fences=nframes + 1, dumps=[], want={}, frames=frames, game=g)
+
+
+def ref_vtx_cull() -> dict:
+    """Golden ref for sw/demos/vtx_cull.c (S5): compute vertex-transform + backface/frustum culling."""
+    p = gh.VTX_CULL
+    tris = gh.VTX_CULL_TRIS
+    verts = [v for t in tris for v in t]
+    mem = bytearray(0x10_0000)
+    in_bytes = b"".join(bytes((x & 0xFF, y & 0xFF, z & 0xFF, 0)) for x, y, z in verts)
+    mem[p["IN_OFF"]:p["IN_OFF"] + len(in_bytes)] = in_bytes
+
+    cm.run_dispatch(cm.build_vtx_xform_kernel(), mem, len(verts), 1,
+                    p["IN_OFF"], p["XFORM_OFF"],
+                    (p["COS_Q412"] & 0xFFFF, p["SIN_Q412"] & 0xFFFF, p["CX_BIAS"], p["CY_BIAS"]))
+    cm.run_dispatch(cm.build_tri_cull_kernel(), mem, len(tris), 1,
+                    p["XFORM_OFF"], p["FLAGS_OFF"])
+
+    xformed = bytes(mem[p["XFORM_OFF"]:p["XFORM_OFF"] + 4 * len(verts)])
+    flags = bytes(mem[p["FLAGS_OFF"]:p["FLAGS_OFF"] + len(tris)])
+    assert xformed == cm.vtx_xform_ref(verts, p["COS_Q412"], p["SIN_Q412"], p["CX_BIAS"], p["CY_BIAS"])
+    assert flags == cm.tri_cull_ref(xformed)
+
+    n_vis = sum(1 for f in flags if f == cm.CULL_VISIBLE)
+    n_frust = sum(1 for f in flags if f == cm.CULL_FRUSTUM)
+    n_back = sum(1 for f in flags if f == cm.CULL_BACKFACE)
+    return dict(
+        preload=dict(FONT),
+        w0=n_vis,
+        w1=(n_frust << 16) | n_back,
+        fences=2,
+        dumps=[
+            OVL_DUMP,
+            ("xform", p["XFORM_OFF"], p["XFORM_OFF"] + len(xformed) - 1),
+            ("flags", p["FLAGS_OFF"], p["FLAGS_OFF"] + len(flags) - 1),
+        ],
+        want={
+            "ovl": overlay((p["CAPTION_COL"], p["CAPTION_ROW"], "COMPUTE VTX CULL")),
+            "xform": xformed,
+            "flags": flags,
+        },
+        flags=list(flags),
+    )

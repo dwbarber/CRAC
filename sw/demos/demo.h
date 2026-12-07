@@ -32,7 +32,7 @@
 #define DEMO_FB0_OFF     0x00000u
 #define DEMO_FB1_OFF     0x10000u
 #define DEMO_FB_STRIDE   256u
-#define DEMO_RING_OFF    0x38000u
+#define DEMO_RING_OFF    0xB8000u     /* clear of Z8 (0x20000..0x3DFFF) */
 #define DEMO_RING_LOG2   13u          /* 8 KiB */
 #define DEMO_OVL_BUF_OFF 0xC0000u     /* cracmodel.overlay.OVL_BUF_OFF */
 #define DEMO_OVL_FONT_OFF 0xC8000u    /* cracmodel.overlay.OVL_FONT_OFF (2 bpp font image) */

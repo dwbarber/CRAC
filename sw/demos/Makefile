@@ -15,12 +15,13 @@ CFLAGS  := -march=rv32i -mabi=ilp32 -Os -ffreestanding -nostdlib -Wall -Wextra -
            -ffunction-sections -fdata-sections -I$(LIB) -I$(HERE)
 LDFLAGS := -Wl,--gc-sections -Wl,--no-warn-rwx-segments -lgcc
 
-DEMOS := rt_scene mandel_zoom story blur pong
+DEMOS := rt_scene mandel_zoom story blur pong vtx_cull
 SRAM_rt_scene    := 4096
 SRAM_mandel_zoom := 4096
 SRAM_story       := 4096
 SRAM_blur        := 4096
 SRAM_pong        := 4096
+SRAM_vtx_cull    := 4096
 
 LIBDEPS := $(FW)/crt0.S $(LIB)/crac.c $(LIB)/crac.h $(LIB)/crac_regs.h $(FW)/link.ld
 DEPS_rt_scene    := $(HERE)rt_scene_cfg.h $(HERE)rt_scene_data.h
@@ -28,6 +29,7 @@ DEPS_mandel_zoom := $(HERE)demo.h $(HERE)mandel_zoom_data.h
 DEPS_story       := $(HERE)demo.h $(HERE)story_data.h
 DEPS_blur        := $(HERE)demo.h $(HERE)blur_data.h
 DEPS_pong        := $(HERE)demo.h
+DEPS_vtx_cull    := $(HERE)demo.h $(HERE)vtx_cull_data.h
 
 all: $(DEMOS:%=$(O)/%.hex)
 

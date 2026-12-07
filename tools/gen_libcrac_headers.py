@@ -22,6 +22,7 @@ SCENE_H = REPO / "sw/demos/rt_scene_data.h"
 MANDEL_H = REPO / "sw/demos/mandel_zoom_data.h"
 BLUR_H = REPO / "sw/demos/blur_data.h"
 STORY_H = REPO / "sw/demos/story_data.h"
+VTX_CULL_H = REPO / "sw/demos/vtx_cull_data.h"
 
 # mandel_zoom: ZOOMS tiles of TILE_W x TILE_H side by side at (TILE_X[k], TILE_Y) in FB0; tile k is
 # the Mandelbrot kernel over center (CX, CY) with pixel step DX0 >> k (Q4.12). Iteration bytes go to
@@ -31,6 +32,25 @@ MANDEL = dict(TILE_W=32, TILE_H=16, ZOOMS=3, TILE_X0=40, TILE_DX=80, TILE_Y=104,
 # blur: the CPU draws a SRC_WB-byte x SRC_H-row pattern at byte (SRC_XB, SRC_Y) of FB0; the kernel
 # blurs its interior ((SRC_WB-2) bytes x (SRC_H-2) rows) into the same place DST_DXB bytes to the right.
 BLUR = dict(SRC_XB=16, SRC_Y=60, SRC_WB=24, SRC_H=20, DST_DXB=64, CAPTION_COL=1, CAPTION_ROW=1)
+# vtx_cull (S5): 10 3D test triangles (30 vertices) transformed by 30 deg Y-rotation (Q4.12) and
+# backface/frustum culled in two compute passes.
+VTX_CULL = dict(COS_Q412=3547, SIN_Q412=2048, CX_BIAS=128, CY_BIAS=128,
+                IN_OFF=0x70000, XFORM_OFF=0x70200, FLAGS_OFF=0x70400,
+                CAPTION_COL=1, CAPTION_ROW=1)
+
+# 10 3D triangles covering visible, backface, degenerate, all 4 frustum planes, and frustum-straddling.
+VTX_CULL_TRIS = (
+    ((0, -20, 0), (30, 20, 0), (-30, 20, 0)),           # 0: front-facing centered -> VISIBLE
+    ((0, -20, 0), (-30, 20, 0), (30, 20, 0)),           # 1: back-facing centered -> BACKFACE
+    ((-10, -15, 30), (20, 25, 10), (-25, 25, -20)),     # 2: 3D rotated front-facing -> VISIBLE
+    ((-10, -15, 30), (-25, 25, -20), (20, 25, 10)),     # 3: 3D rotated back-facing -> BACKFACE
+    ((-100, -10, -40), (-95, 10, -40), (-110, 10, -40)),  # 4: left of frustum -> FRUSTUM
+    ((100, -10, 40), (110, 10, 40), (95, 10, 40)),      # 5: right of frustum -> FRUSTUM
+    ((0, -80, 0), (20, -65, 0), (-20, -65, 0)),         # 6: above frustum -> FRUSTUM
+    ((0, 65, 0), (20, 85, 0), (-20, 85, 0)),            # 7: below frustum -> FRUSTUM
+    ((-95, -10, -40), (10, 20, 0), (-30, 20, 0)),       # 8: straddles left frustum -> VISIBLE
+    ((0, 0, 0), (20, 0, 0), (40, 0, 0)),                # 9: degenerate collinear -> BACKFACE
+)
 
 
 def _tools():
@@ -85,6 +105,32 @@ def blur_header() -> str:
     defs.append(("BL_KERNEL_LEN", len(prog), "cracmodel.compute.build_blur3x3_kernel"))
     return _header("BLUR_DATA_H", "cracmodel.compute and BLUR", defs,
                    [("uint16_t", "bl_kernel", "BL_KERNEL_LEN", [x & 0xFFFF for x in prog], "0x{:04X}")])
+
+
+def vtx_cull_header() -> str:
+    _tools()
+    from cracmodel import compute as cm
+    xform = cm.build_vtx_xform_kernel()
+    cull = cm.build_tri_cull_kernel()
+    verts = [v for t in VTX_CULL_TRIS for v in t]
+    vwords = [((x & 0xFF) | ((y & 0xFF) << 8) | ((z & 0xFF) << 16)) for x, y, z in verts]
+    defs = [(f"VC_{k}", v, "") for k, v in VTX_CULL.items()]
+    defs += [
+        ("VC_N_TRIS", len(VTX_CULL_TRIS), ""),
+        ("VC_N_VERTS", len(verts), ""),
+        ("VC_XFORM_LEN", len(xform), "cracmodel.compute.build_vtx_xform_kernel"),
+        ("VC_CULL_LEN", len(cull), "cracmodel.compute.build_tri_cull_kernel"),
+    ]
+    return _header(
+        "VTX_CULL_DATA_H",
+        "cracmodel.compute and VTX_CULL",
+        defs,
+        [
+            ("uint16_t", "vc_xform_kernel", "VC_XFORM_LEN", [x & 0xFFFF for x in xform], "0x{:04X}"),
+            ("uint16_t", "vc_cull_kernel", "VC_CULL_LEN", [x & 0xFFFF for x in cull], "0x{:04X}"),
+            ("uint32_t", "vc_verts", "VC_N_VERTS", vwords, "0x{:08X}u"),
+        ],
+    )
 
 
 def story_header() -> str:
@@ -181,7 +227,7 @@ def scene_header() -> str:
 
 def outputs() -> dict[Path, str]:
     return {REGS_H: regs_header(), SCENE_H: scene_header(), MANDEL_H: mandel_header(),
-            BLUR_H: blur_header(), STORY_H: story_header()}
+            BLUR_H: blur_header(), STORY_H: story_header(), VTX_CULL_H: vtx_cull_header()}
 
 
 def main(argv=None) -> int:

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fw_demo"))
 from libcrac_host import REPO, HostDevice, build_demo  # noqa: E402
 import demo_ref as dr  # noqa: E402
 
-DEMOS = ("mandel_zoom", "story", "blur", "pong")
+DEMOS = ("mandel_zoom", "story", "blur", "pong", "vtx_cull")
 
 
 def run_demo(name: str, ref: dict) -> HostDevice:
@@ -72,6 +72,14 @@ def test_pong_host():
     assert all((ref["frames"][k] != ref["frames"][k + 1]).any() for k in range(dr.PONG_FRAMES - 1))
     # Ring order per frame: ... SWAP (END_FRAME), then WAIT_VSYNC before the next frame's triangles.
     assert ref["game"].frame_idx == dr.PONG_FRAMES
+
+
+def test_vtx_cull_host():
+    ref = dr.ref_vtx_cull()
+    run_demo("vtx_cull", ref)
+    assert ref["w0"] == 3                  # 3 visible triangles (incl. 1 straddling frustum)
+    assert (ref["w1"] >> 16) == 4          # 4 frustum-culled (L/R/T/B)
+    assert (ref["w1"] & 0xFFFF) == 3       # 3 backface/degenerate-culled
 
 
 def test_demo_headers_in_sync():
