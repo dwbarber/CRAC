@@ -20,21 +20,28 @@ def norm_q14(vx, vy, vz):
     return tuple(max(-16384, min(16384, int(round(c / L * 16384)))) for c in (vx, vy, vz))
 
 
-def build_scene_a(mem):
-    """tb/rt/test_rt.py scene: two-level BVH2, 5 triangles (tri ids 101..105)."""
+SA2_BVH, SA2_TRI = 0x8_8000, 0x8_8200        # scene A geometry with HI_IDS
+SF2_BVH, SF2_TRI, SF2_RAY = 0x8_8400, 0x8_8600, 0x8_8800
+# Scene A ids remapped to tri_id >= 256 up to 0x7FFE, all with low byte 0xFE: a from_prim compare
+# that ignored bits [14:8] would skip every occluder in the shadow pass.
+HI_IDS = (0x7FFE, 0x00FE, 0x01FE, 0x3AFE, 0x55FE)
+
+
+def build_scene_a(mem, bvh=SA_BVH, tri=SA_TRI, ids=(101, 102, 103, 104, 105)):
+    """tb/rt/test_rt.py scene: two-level BVH2, 5 triangles (tri ids 101..105 by default)."""
     tris = [
-        ((-600, -600, 1200), (200, -600, 1200), (-600, 400, 1200), 101),
-        ((-200, -400, 2200), (600, -400, 2200), (200, 600, 2200), 102),
-        ((100, -500, 1600), (900, -500, 1400), (400, 500, 1800), 103),
-        ((-900, -900, 3200), (900, -900, 3200), (0, 900, 3200), 104),
-        ((-400, -300, 900), (100, -300, 900), (-150, 200, 900), 105),
+        ((-600, -600, 1200), (200, -600, 1200), (-600, 400, 1200)),
+        ((-200, -400, 2200), (600, -400, 2200), (200, 600, 2200)),
+        ((100, -500, 1600), (900, -500, 1400), (400, 500, 1800)),
+        ((-900, -900, 3200), (900, -900, 3200), (0, 900, 3200)),
+        ((-400, -300, 900), (100, -300, 900), (-150, 200, 900)),
     ]
-    for i, (v0, v1, v2, tid) in enumerate(tris):
-        mem[SA_TRI + i * 32:SA_TRI + (i + 1) * 32] = rt.pack_tri(v0, v1, v2, tid)
-    mem[SA_BVH:SA_BVH + 32] = rt.pack_bvh_node(
+    for i, ((v0, v1, v2), tid) in enumerate(zip(tris, ids)):
+        mem[tri + i * 32:tri + (i + 1) * 32] = rt.pack_tri(v0, v1, v2, tid)
+    mem[bvh:bvh + 32] = rt.pack_bvh_node(
         (-600, -600, 900, 600, 600, 2200), (-900, -900, 1400, 900, 900, 3200),
         rt.make_inner_ref(1), rt.make_leaf_ref(2, 2))
-    mem[SA_BVH + 32:SA_BVH + 64] = rt.pack_bvh_node(
+    mem[bvh + 32:bvh + 64] = rt.pack_bvh_node(
         (-400, -300, 900, 100, 200, 900), (-600, -600, 1200, 600, 600, 2200),
         rt.make_leaf_ref(4, 1), rt.make_leaf_ref(0, 2))
 
@@ -180,3 +187,72 @@ def put(mem, off, data):
 
 def hits(raw: bytes):
     return [struct.unpack_from("<4H", raw, i) for i in range(0, len(raw) - len(raw) % 8, 8)]
+
+
+# ---- high tri ids (bits [14:8]) ---------------------------------------------------------------
+
+SF2_IDS = (0x3E07, 0x3FFE, 0x0007)   # z = 1000, 1500, 2000; 0x3FFE is the largest skippable id
+
+
+def build_scene_f2(mem):
+    """Three stacked planes on the axis in one leaf with tri ids >= 256 (two share the low byte)."""
+    for i, (tid, z) in enumerate(zip(SF2_IDS, (1000, 1500, 2000))):
+        mem[SF2_TRI + 32 * i:SF2_TRI + 32 * (i + 1)] = rt.pack_tri((-800, -800, z), (800, -800, z), (0, 800, z), tid)
+    mem[SF2_BVH:SF2_BVH + 32] = rt.pack_bvh_node(
+        (-800, -800, 1000, 800, 800, 2000), (-800, -800, 1000, 800, 800, 2000),
+        rt.make_leaf_ref(0, 3), rt.EMPTY_REF)
+
+
+def from_prim_hi_rays():
+    """from_prim = none, each id, a low-byte alias (0x0107), and the max 0x3FFE (flags 0xFFFC|x)."""
+    d = norm_q14(0.05, 0.02, 1.0)
+    fl = lambda fp, low=0: ((fp + 1) << 2) | low if fp is not None else low  # noqa: E731
+    return [
+        rt.pack_ray((0, 0, 0), d, 6000, fl(None)),
+        rt.pack_ray((0, 0, 0), d, 6000, fl(0x3E07)),   # -> 0x3FFE
+        rt.pack_ray((0, 0, 0), d, 6000, fl(0x0007)),   # -> 0x3E07 (low byte alias not skipped)
+        rt.pack_ray((0, 0, 0), d, 6000, fl(0x0107)),   # -> 0x3E07
+        rt.pack_ray((0, 0, 1200), d, 6000, fl(0x3FFE)),  # skips 0x3FFE -> 0x0007
+        rt.pack_ray((0, 0, 1200), d, 6000, fl(0x3FFE, 1)),
+        rt.pack_ray((0, 0, 1200), d, 6000, fl(0x00FE)),  # -> 0x3FFE
+        rt.pack_ray((0, 0, 0), d, 1800, fl(0x3E07)),   # -> 0x3FFE within t_max
+    ]
+
+
+# ---- shadow corner cases ---------------------------------------------------------------------
+
+def camera_light_at_p(mem):
+    """2x2 span at (100, 60) over scene A where pixel (100, 60)'s hit point P equals the light (n == 0).
+
+    The light is placed by the model: trace the primary ray, then P from shadow_setup.
+    """
+    cam = aim_camera((-150, -50, 0), (0, 0, 16384), 100, 60, (32000, 0, 0), (0, 32000, 0), (0, 0, 0))
+    d = rt.raygen_dir(cam, 100, 60)
+    hit, _ = rt.trace_ray_ex(mem, SA_BVH, SA_TRI, cam.pos, d, cam.t_max_p)
+    assert hit[1] != rt.MISS
+    P, _, _, _ = rt.shadow_setup(cam, hit[0], d)
+    cam.light = P
+    return cam, rt.Span(100, 60, 2, 2)
+
+
+# P saturation: synthetic hit records (host-written, no mode 1) along directions with |d_c| = 1.0
+CAM_SAT = rt.CameraRecord((20000, -20000, 0), (16384, -16384, 8000), (0, 0, 0), (0, 0, 0),
+                          (-100, 100, 1000), 6000)
+SPAN_SAT = rt.Span(0, 0, 2, 2)
+
+
+def sat_records():
+    """t, tri_field per pixel: P saturates on x/y (both signs), miss untouched, mixed shadow bits."""
+    recs = [(0xFFFF, 0x7FFE, 0x1111, 0x2222), (0x8000, 0x80FE, 0x3333, 0x4444),
+            (0x1234, rt.MISS, 0x5555, 0x6666), (1000, 0x01FE, 0x7777, 0x8888)]
+    return b"".join(struct.pack("<4H", *r) for r in recs)
+
+
+# Span ending at x = 319 (and y = 239)
+SPAN_EDGE = rt.Span(312, 238, 8, 2)
+CAM_EDGE = aim_camera((-150, -50, 0), (2450, -4550, 16384), 316, 239, (24000, 0, 0), (0, 24000, 0), (500, 1000, -2000))
+
+# ovf_cnt saturation: 16x16 identical any_hit rays down the comb (each drops pushes once)
+SPAN_OVF = rt.Span(0, 0, 16, 16)
+CAM_COMB = rt.CameraRecord((0, 0, 0), norm_q14(0.01, 0.01, 1.0), (0, 0, 0), (0, 0, 0), (0, 0, 0), 0xFFFF)
+SPAN_HI = rt.Span(100, 60, 8, 3)      # CAM_A rows 60-62: shadowed, miss and lit pixels

@@ -26,6 +26,11 @@ H_SH, H_SC, H_EMPTY = 0x9_2400, 0x9_2800, 0x9_2C00
 H_RND = 0x9_3000            # + 0x100 * k
 H_FP0, H_FP1, H_FPX, H_MX = 0x9_4000, 0x9_4100, 0x9_4200, 0x9_4300
 H_OVF, H_OVF2 = 0x9_4400, 0x9_4500
+H_TM1, H_TM0, H_HI, H_FP2 = 0x9_4600, 0x9_4700, 0x9_4800, 0x9_4900
+H_N0, H_SAT, H_EDGE = 0x9_4A00, 0x9_4B00, 0x9_4C00
+GUARD_END = 0x9_5000
+T_MIN_BIG = 1000            # skips scene A's z=900 plane for rays from z=0
+TM_RAYS = 4                 # legacy ray 0 hits the z=900 plane at t_min 8, the z=3200 one at 1000
 GUARD = 16                  # bytes after each window that must stay untouched
 SPAN_BYTES = 8 * 64 + GUARD
 
@@ -43,9 +48,13 @@ def base_mem():
     sc.put(mem, sc.SF_RAY, b"".join(sc.from_prim_rays()))
     sc.put(mem, sc.SC_RAY, b"".join(sc.comb_rays()))
     sc.put(mem, sc.RND_RAY, b"".join(sc.random_rays(random.Random(SEED))))
+    sc.build_scene_a(mem, sc.SA2_BVH, sc.SA2_TRI, sc.HI_IDS)
+    sc.build_scene_f2(mem)
+    sc.put(mem, sc.SF2_RAY, b"".join(sc.from_prim_hi_rays()))
     # Guard pattern over every hit window: shows bytes the unit must not touch
-    for off in range(0x9_0000, 0x9_5000):
+    for off in range(0x9_0000, GUARD_END):
         mem[off] = 0xA5
+    sc.put(mem, H_SAT, sc.sat_records())        # host-written hit records for the P saturation pass
     for off in range(H_EMPTY, H_EMPTY + SPAN_BYTES):
         mem[off] = 0x5A
     return mem
@@ -59,12 +68,26 @@ def legacy_prefix(s: Script):
     s.dump(sc.LEG_HIT, 16 * 8 + GUARD, "leg_hits")
 
 
+def t_min_case(s: Script):
+    """CTRL t_min = 0 with go keeps the held t_min (1000 from the previous go), then restore T_MIN."""
+    s.rt_regs(bvh=sc.SA_BVH, tri=sc.SA_TRI, ray=sc.LEG_RAY, hit=H_TM1, count=TM_RAYS)
+    s.go_rt(rt.ctrl_word(rt.MODE_RAYBUF, t_min=T_MIN_BIG), "tm1")
+    s.dump(H_TM1, TM_RAYS * 8 + GUARD, "tm1_hits")
+    s.rt_regs(hit=H_TM0)
+    s.go_rt(rt.ctrl_word(rt.MODE_RAYBUF, t_min=0), "tm0")
+    s.dump(H_TM0, TM_RAYS * 8 + GUARD, "tm0_hits")
+    s.w("RT_CTRL", T_MIN << 16)
+    assert s.t_min == T_MIN
+
+
 def build_fx1():
     mem = base_mem()
     cams = [sc.CAM_A, sc.CAM_CLAMP]
     r = random.Random(SEED)
     rnd = [sc.random_camera(r) for _ in range(N_RND_CAMS)]
     cams += [c for c, _ in rnd]
+    cam_n0, span_n0 = sc.camera_light_at_p(mem)
+    cams += [cam_n0, sc.CAM_SAT, sc.CAM_EDGE]                  # 5, 6, 7
     for k, c in enumerate(cams):
         sc.put(mem, sc.CAM_BASE + 32 * k, c.pack())
     cam_off = lambda k: sc.CAM_BASE + 32 * k  # noqa: E731
@@ -128,6 +151,34 @@ def build_fx1():
     s.rt_regs(ray=sc.SC_RAY + 16, count=1, hit=H_OVF2)
     s.go_rt(ctrl(rt.MODE_RAYBUF), "ovf_clr")
     s.dump(H_OVF2, 8 + GUARD, "ovf_clr_hits")
+    # High tri ids (bits [14:8], up to 0x7FFE): raygen + shadow twice on scene A2
+    s.rt_regs(bvh=sc.SA2_BVH, tri=sc.SA2_TRI, cam=cam_off(0), span=sc.SPAN_HI, hit=H_HI)
+    s.go_rt(ctrl(rt.MODE_RAYGEN), "hi_rg")
+    s.dump(H_HI, 24 * 8 + GUARD, "hi_rg_hits")
+    s.go_rt(ctrl(rt.MODE_SHADOW), "hi_sh")
+    s.dump(H_HI, 24 * 8 + GUARD, "hi_sh_hits")
+    s.go_rt(ctrl(rt.MODE_SHADOW), "hi_sh2")
+    s.dump(H_HI, 24 * 8 + GUARD, "hi_sh2_hits")
+    # Shadow on host-written records with P saturating to s16 (scene A2, ids 0x7FFE/0x00FE/0x01FE)
+    s.rt_regs(cam=cam_off(6), span=sc.SPAN_SAT, hit=H_SAT)
+    s.go_rt(ctrl(rt.MODE_SHADOW), "sat_sh")
+    s.dump(H_SAT, 32 + GUARD, "sat_hits")
+    # from_prim with ids >= 256 in mode 0 (fp_en=1), up to the max 0x3FFE
+    s.rt_regs(bvh=sc.SF2_BVH, tri=sc.SF2_TRI, ray=sc.SF2_RAY, count=8, hit=H_FP2)
+    s.go_rt(ctrl(rt.MODE_RAYBUF, fp_en=True), "fp2")
+    s.dump(H_FP2, 64 + GUARD, "fp2_hits")
+    # Shadow with the light exactly at P for one pixel (n == 0)
+    s.rt_regs(bvh=sc.SA_BVH, tri=sc.SA_TRI, cam=cam_off(5), span=span_n0, hit=H_N0)
+    s.go_rt(ctrl(rt.MODE_RAYGEN), "n0_rg")
+    s.go_rt(ctrl(rt.MODE_SHADOW), "n0_sh")
+    s.dump(H_N0, 32 + GUARD, "n0_hits")
+    # Span ending at x = 319, y = 239
+    s.rt_regs(cam=cam_off(7), span=sc.SPAN_EDGE, hit=H_EDGE)
+    s.go_rt(ctrl(rt.MODE_RAYGEN), "edge_rg")
+    s.dump(H_EDGE, 16 * 8 + GUARD, "edge_rg_hits")
+    s.go_rt(ctrl(rt.MODE_SHADOW), "edge_sh")
+    s.dump(H_EDGE, 16 * 8 + GUARD, "edge_sh_hits")
+    t_min_case(s)
     # Empty spans and reserved mode 3: done, no memory traffic, window untouched
     s.rt_regs(bvh=sc.SA_BVH, tri=sc.SA_TRI, cam=cam_off(0), hit=H_EMPTY, span=rt.Span(100, 60, 0, 8))
     s.go_rt(ctrl(rt.MODE_RAYGEN), "e_w0_rg")
@@ -167,6 +218,7 @@ def build_fx0():
     s.rt_regs(hit=H_MX)
     s.go_rt(ctrl(rt.MODE_RAYGEN, rg_any_hit=True), "mx")
     s.dump(H_MX, 64 + GUARD, "mx_hits")
+    t_min_case(s)
     s.w(CSR_RT_CAM_BASE, 0x1AB_CDEF)
     s.r(CSR_RT_CAM_BASE, "rb_cam")
     s.w(CSR_RT_SPAN, 0xDEAD_BEEF)
@@ -345,3 +397,67 @@ def test_rt_frame_16x8_flow():
     from rtfx_flow import run_flow
     st = run_flow("rt_frame_16x8", 128, 86, 16, 8)
     assert st["miss"] > 0 and st["lit"] > 0 and st["shadow"] > 0, st
+
+
+def test_shadow_high_tri_ids(fx1):
+    s, r = fx1
+    for tag in ("hi_rg", "hi_sh", "hi_sh2"):
+        check_go(r, tag)
+        assert _ovf(r, tag) == s.exp[tag]
+        _cmp(s, r, f"{tag}_hits")
+    assert r["hi_sh2_hits"] == r["hi_sh_hits"], "second shadow pass changed the hit records"
+    after = [h[1] for h in sc.hits(s.exp["hi_sh_hits"][:24 * 8])]
+    assert 0xFFFE in after, "expected tri 0x7FFE shadowed (0xFFFE, not a miss)"
+    assert any(t != rt.MISS and not t & rt.SHADOW_BIT and t > 0xFF for t in after)
+    assert rt.MISS in after
+
+
+def test_shadow_p_saturation(fx1):
+    s, r = fx1
+    check_go(r, "sat_sh")
+    _cmp(s, r, "sat_hits")
+    d = rt.raygen_dir(sc.CAM_SAT, 0, 0)
+    P, _, t_max_s, n = rt.shadow_setup(sc.CAM_SAT, 0xFFFF, d)
+    assert P[0] == 32767 and P[1] == -32768 and n >= 16 and t_max_s == 0xFFFF
+    occ = [h[1] >> 15 for h in sc.hits(s.exp["sat_hits"][:32]) if h[1] != rt.MISS]
+    assert 0 in occ and 1 in occ, occ
+    assert s.exp["sat_hits"][16:24] == sc.sat_records()[16:24], "miss record must stay untouched"
+
+
+def test_from_prim_high_ids(fx1):
+    s, r = fx1
+    check_go(r, "fp2")
+    _cmp(s, r, "fp2_hits")
+    t = [h[1] for h in sc.hits(s.exp["fp2_hits"][:64])]
+    assert t[1] == 0x3FFE and t[2] == 0x3E07 and t[3] == 0x3E07 and t[4] == 0x0007, [hex(v) for v in t]
+
+
+def test_shadow_light_at_p(fx1):
+    s, r = fx1
+    check_go(r, "n0_rg")
+    check_go(r, "n0_sh")
+    _cmp(s, r, "n0_hits")
+    cam = rt.CameraRecord.unpack(s.init[sc.CAM_BASE + 32 * 5:sc.CAM_BASE + 32 * 6])
+    t0 = sc.hits(s.exp["n0_hits"])[0][0]
+    assert rt.shadow_setup(cam, t0, rt.raygen_dir(cam, 100, 60))[3] == 0, "pixel 0 must have n == 0"
+
+
+def test_span_ends_at_x319(fx1):
+    s, r = fx1
+    check_go(r, "edge_rg")
+    check_go(r, "edge_sh")
+    assert sc.SPAN_EDGE.x0 + sc.SPAN_EDGE.w - 1 == 319 and sc.SPAN_EDGE.y0 + sc.SPAN_EDGE.h - 1 == 239
+    _cmp(s, r, "edge_rg_hits")
+    _cmp(s, r, "edge_sh_hits")
+    tris = {h[1] for h in sc.hits(s.exp["edge_sh_hits"][:128])}
+    assert rt.MISS in tris and len(tris) >= 3, tris
+
+
+def test_t_min_zero_keeps_old(fx1, fx0):
+    for s, r in (fx1, fx0):
+        check_go(r, "tm1")
+        check_go(r, "tm0")
+        _cmp(s, r, "tm1_hits")
+        _cmp(s, r, "tm0_hits")
+        assert r["tm0"]["ctrl"] >> 16 == T_MIN_BIG, f"CTRL t_min after a 0 write: {r['tm0']['ctrl'] >> 16}"
+        assert s.exp["tm0_hits"][:TM_RAYS * 8] == s.exp["tm1_hits"][:TM_RAYS * 8] != s.exp["leg_hits"][:TM_RAYS * 8]

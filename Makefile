@@ -93,7 +93,7 @@ TEST_SYSTEM := tb/core tb/fpga_full tb/rt_frame
 TEST_CHIP   := tb/chip tb/vsim
 PYTEST      := $(PY) -m pytest -q -p no:warnings -rfE
 
-.PHONY: test-fast test-mem test-pixel test-system test-chip test-gl test-mipmap test-rt-frame
+.PHONY: test-fast test-mem test-pixel test-system test-chip test-gl test-mipmap test-rt-frame rt-frame-png
 test-fast:   ; $(PYTEST) $(TEST_FAST)
 test-mem:    ; $(PYTEST) $(TEST_MEM)
 test-pixel:  ; $(PYTEST) $(TEST_PIXEL)
@@ -101,6 +101,9 @@ test-system: ; $(PYTEST) $(TEST_SYSTEM)
 test-chip:   ; $(PYTEST) $(TEST_CHIP)
 test-mipmap: ; $(PYTEST) tb/mipmap
 test-rt-frame: ; $(PYTEST) tb/rt_frame
+# Golden-model RT demo frame (raygen -> shadow -> shade kernel), 320x240 RGB preview PNG
+RT_FRAME_PNG ?= build/rt_frame/model.png
+rt-frame-png: ; $(PY) scripts/rt_frame.py --out $(RT_FRAME_PNG)
 # gate-level raster (Yosys netlist, ~1 h); the gate-level geometry tests are in test-fast
 test-gl:     ; GL_RASTER=1 $(PYTEST) -k gate_level tb/raster
 
