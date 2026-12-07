@@ -43,6 +43,7 @@ async def run_frames(dut):
     cfg1 = json.loads(os.environ["OVL_CFG1"]) if os.environ.get("OVL_CFG1") else None
     change_frame = int(os.environ.get("CHANGE_FRAME", "0"))     # displayed frame during which cfg1 is written
     starve = os.environ.get("STARVE", "")                       # "frame,start_us,len_us"
+    gate_stall = os.environ.get("GATE_STALL", "")               # "frame,start_us,len_us" on ovl_port_mux.gate
     dut.rst_n.value = 0
     dut.test_pattern.value = int(os.environ.get("TEST_PATTERN", "0"))
     dut.scan_en.value = 1
@@ -73,6 +74,14 @@ async def run_frames(dut):
             dut.pal_lo_wr_en.value = 0
     names = ("cyc_total", "cyc_scan", "cyc_gpu", "cyc_ovl")
     log = {"frame_on": [], "running_at_vs": []}
+    gate_task = None
+
+    async def _stall_gate(mux, st_us, ln_us):
+        await Timer(st_us, "us")
+        mux.gate.value = Force(0)
+        await Timer(ln_us, "us")
+        mux.gate.value = Release()
+
     for k in range(frames + 1):          # +1: the first vsync arms scanout
         await FallingEdge(dut.vs_n)
         log["frame_on"].append(int(dut.ovl_frame_on.value))
@@ -94,6 +103,14 @@ async def run_frames(dut):
             fifos[0].wr_en.value = Force(0)
             await Timer(ln_us, "us")
             fifos[0].wr_en.value = Release()
+        if gate_stall and disp == int(gate_stall.split(",")[0]):
+            _, st_us, ln_us = (float(x) for x in gate_stall.split(","))
+            # Force ovl_port_mux.gate (not ovl_want: Icarus merges ovl_want with ovl_dma.want)
+            muxes = find_defs(dut.dut, "ovl_port_mux")
+            assert len(muxes) == 1, f"ovl_port_mux not found: {[m._path for m in muxes]}"
+            gate_task = cocotb.start_soon(_stall_gate(muxes[0], st_us, ln_us))
+    if gate_task is not None:
+        await gate_task
     t1 = [int(getattr(dut, n).value) for n in names]
     await Timer(1, "us")
     tot, scan, gpu, ovl = (b - a for a, b in zip(t0, t1))

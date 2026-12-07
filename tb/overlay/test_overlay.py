@@ -293,6 +293,33 @@ def test_overlay_miss_recovery():
     assert res["ovl_misses"] > 0, f"dropped bytes produced no overlay miss: {res}"
 
 
+@pytest.mark.parametrize("tag,stall,frames,transparent_only_frame,recover_from", [
+    ("100us",      "0,5000,100",    3, None, 1),
+    ("12ms_vsync", "0,10000,12000", 4, 1,    2),
+])
+def test_overlay_gate_stall(tag, stall, frames, transparent_only_frame, recover_from):
+    """Force ovl_port_mux.gate low under gpu25 load (100 us mid-frame, and 12 ms across vsync).
+    Because bytes are delayed rather than dropped (and debt saturation 0xFF is sticky until drain),
+    every affected byte slot shows either the exact overlay or transparent-only (never shifted),
+    for the 12 ms across-vsync stall frame N+1 is transparent-only, frame N+2 recovers bit-exact,
+    and main scanout keeps 0 underruns."""
+    cfg = ovl_cfg(bpp=2, y0=0, h=240)
+    buf = text_buffer(2, seed=11)
+    build, res = run_bench(f"gate_stall_{tag}", "gpu25", cfg, {OVL_BASE: buf},
+                           env=dict(FRAMES=frames, GATE_STALL=stall))
+    full = overlay.vga_with_overlay(display.test_fb(), buf, cfg)
+    none = display.vga_from_index(display.test_fb())
+    imgs = frames_from_dump(build / "dump.txt")
+    assert len(imgs) == frames
+    assert res["underruns"] == 0, res
+    assert res["ovl_misses"] > 0, f"{tag}: gate stall produced no overlay miss: {res}"
+    missed0 = _miss_blocks(imgs[0], full, none, bpp=2, replay=True)
+    assert missed0, f"{tag}: frame 0 had no transparent-only missed slots"
+    if transparent_only_frame is not None:
+        check_frames([imgs[transparent_only_frame]], [none], f"gate_stall_{tag} frame {transparent_only_frame} transparent")
+    check_frames(imgs[recover_from:], [full] * (frames - recover_from), f"gate_stall_{tag} recovered")
+
+
 # ------------------------------------------------------------------------------------------ 18
 def test_overlay_overload():
     """128 B-class GPU bursts (544 clk) at 25 MHz: main underruns are counted; once contention stops

@@ -107,9 +107,9 @@ module ovl_pix #(
       drain_q    <= drain;
       miss_pulse <= miss;
       if (slot) cur <= byte_in;
-      if (drain)                    debt <= '0;
-      else if (need && fifo_empty)  debt <= (debt == 8'hFF) ? debt : debt + 1'b1;
-      else if (fifo_rd_en && !need) debt <= debt - 1'b1;   // need && stale: pop pays one, miss adds one
+      if (drain)                                       debt <= '0;
+      else if (need && fifo_empty)                     debt <= (debt == 8'hFF) ? debt : debt + 1'b1;
+      else if (fifo_rd_en && !need && (debt != 8'hFF)) debt <= debt - 1'b1;   // 8'hFF sticky until drain (never shift)
       opq1  <= on0 && !test_pattern && opq;
       oidx1 <= midx;
     end
