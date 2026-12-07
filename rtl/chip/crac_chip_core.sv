@@ -6,7 +6,8 @@ module crac_chip_core #(
   parameter bit STAGE_B_EN = 1'b1,
   parameter int PAD_HALF   = F_CORE_MHZ * 3,
   parameter int PAD_POLL   = F_CORE_MHZ * 1000,
-  parameter bit SCREENDOOR_EN = 1'b0
+  parameter bit SCREENDOOR_EN = 1'b0,
+  parameter int PAL_RGB_BITS  = 6           // 6 (RGB222) or 12 (RGB444)
 ) (
   input  wire logic       clk_core,
   input  wire logic       rst_n,
@@ -30,7 +31,7 @@ module crac_chip_core #(
   input  wire logic [3:0] qspi_sd_i,
   output logic            vga_hs_n,
   output logic            vga_vs_n,
-  output logic [5:0]      vga_rgb
+  output logic [PAL_RGB_BITS-1:0] vga_rgb
 );
   logic rc_n, rp_n, rst_core_n, rst_pix_n;
   rst_sync u_rc (.clk(clk_core), .arst_n(rst_n), .rst_n(rc_n));
@@ -50,7 +51,8 @@ module crac_chip_core #(
   logic [31:0] ext_wdata;
   logic [71:0] ids;
   crac_top #(.F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .STAGE_B_EN(STAGE_B_EN),
-             .PAD_HALF(PAD_HALF), .PAD_POLL(PAD_POLL), .SCREENDOOR_EN(SCREENDOOR_EN)) u_top (
+             .PAD_HALF(PAD_HALF), .PAD_POLL(PAD_POLL), .PAL_RGB_BITS(PAL_RGB_BITS),
+             .SCREENDOOR_EN(SCREENDOOR_EN)) u_top (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .host_req(h_req), .host_gnt(h_gnt), .host_we(h_we), .host_addr(h_addr), .host_wdata(h_wdata),
     .host_rvalid(h_rvalid), .host_rdata(h_rdata), .irq,
