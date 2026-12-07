@@ -143,7 +143,10 @@ module tensor_mac #(
           crac_pkg::CSR_MAC_WBASE:  if (!busy) w_base_reg <= csr_wdata[24:0];
           crac_pkg::CSR_MAC_XBASE:  if (!busy) x_base_reg <= csr_wdata[24:0];
           crac_pkg::CSR_MAC_YBASE:  if (!busy) y_base_reg <= csr_wdata[24:0];
-          crac_pkg::CSR_MAC_DIMS:   if (!busy) begin rows_reg <= csr_wdata[15:0]; cols_reg <= csr_wdata[31:16]; end
+          crac_pkg::CSR_MAC_DIMS:   if (!busy) begin
+            rows_reg <= csr_wdata[15:0];
+            cols_reg <= (csr_wdata[31:16] > VEC_BYTES[15:0]) ? VEC_BYTES[15:0] : csr_wdata[31:16];
+          end
           crac_pkg::CSR_MAC_STRIDE: if (!busy) stride_reg <= csr_wdata[15:0];
           default: ;
         endcase
