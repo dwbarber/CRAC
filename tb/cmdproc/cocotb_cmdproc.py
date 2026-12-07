@@ -35,10 +35,15 @@ async def cmdproc_render_and_fence_irq(dut):
     while not int(dut.mem_ready.value):
         await Timer(1, "us")
 
-    # Configure 128-byte ring (size_log2=7) at 0x103_8000 to exercise wraparound!
+    # Reset default ring base sits in the free RAM A gap above the object tables,
+    # clear of Z_DEFAULT (0x102_0000..0x103_DFFF) and TABLE0/1 (0x103_E000..0x103_E3FF).
+    rb_reset = await csr_rw(dut, 0, CSR["CP_RB_BASE"])
+    assert rb_reset == 0x103F000, f"CP_RB_BASE reset {rb_reset:#x}"
+
+    # Configure 128-byte ring (size_log2=7) at the default base to exercise wraparound
     wptr1 = int(os.environ["WPTR1"])
     wptr2 = int(os.environ["WPTR2"])
-    await csr_rw(dut, 1, CSR["CP_RB_BASE"], 0x1038000)
+    await csr_rw(dut, 1, CSR["CP_RB_BASE"], 0x103F000)
     await csr_rw(dut, 1, CSR["CP_RB_SIZE"], 7)           # 128 bytes
     await csr_rw(dut, 1, CSR["IRQ_EXT_EN"], 0x1)         # enable fence IRQ
     await csr_rw(dut, 1, CSR["CP_CTRL"], 0x3)            # en=1 + rst_ptrs
@@ -60,7 +65,7 @@ async def cmdproc_render_and_fence_irq(dut):
 
     # Write second batch via Port 3 across the 128-byte ring wrap boundary
     b2_words = [int(h, 16) for h in os.environ["B2_WORDS"].split(",")]
-    rb_base = 0x1038000
+    rb_base = 0x103F000
     pos = wptr1
     for w in b2_words:
         off = pos & 127
