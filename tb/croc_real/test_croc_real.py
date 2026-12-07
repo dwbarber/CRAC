@@ -1,6 +1,6 @@
 """Real-Croc OBI integration cross-check (pulp-platform/croc + crac_croc_top under Verilator).
 
-Gracefully skips when pulp-platform/croc is not cloned locally (CROC_DIR or .claude/work/ref/croc).
+Gracefully skips when pulp-platform/croc is not cloned locally (CROC_DIR or third_party/croc).
 Verifies:
   1. obi_probe: JTAG SBA CRAC_ID read, .bss zero-init, back-to-back CSR bursts across async CDC,
      sub-word write -> obi_err -> CVE2 Store Access Fault (mcause=7), out-of-window reads ->
@@ -38,15 +38,15 @@ def find_croc_dir() -> Path | None:
     if env_dir:
         p = Path(env_dir)
         return p if (p / "Bender.yml").is_file() else None
-    candidates = [REPO / ".claude/work/ref/croc"]
-    # When running inside a git worktree, also check the main checkout's .claude/work/ref/croc.
+    candidates = [REPO / "third_party/croc"]
+    # When running inside a git worktree, also check the main checkout third_party/croc.
     try:
         common = subprocess.run(
             ["git", "-C", str(REPO), "rev-parse", "--git-common-dir"],
             check=True, capture_output=True, text=True,
         ).stdout.strip()
         common_p = (REPO / common).resolve()
-        candidates.append(common_p.parent / ".claude/work/ref/croc")
+        candidates.append(common_p.parent / "third_party/croc")
     except Exception:
         pass
     for c in candidates:
@@ -58,7 +58,7 @@ def find_croc_dir() -> Path | None:
 def require_tools():
     croc = find_croc_dir()
     if croc is None:
-        pytest.skip("pulp-platform/croc not found (set CROC_DIR or clone into .claude/work/ref/croc)")
+        pytest.skip("pulp-platform/croc not found (set CROC_DIR or clone into third_party/croc)")
     if not shutil.which("verilator"):
         pytest.skip("verilator not found")
     if not shutil.which("bender"):

@@ -93,7 +93,7 @@ TEST_SYSTEM := tb/core tb/fpga_full tb/rt_frame tb/fw_rt tb/fw_demo tb/croc_real
 TEST_CHIP   := tb/chip tb/vsim
 PYTEST      := $(PY) -m pytest -q -p no:warnings -rfE
 
-CROC_DIR    ?= $(firstword $(wildcard .claude/work/ref/croc $(shell git rev-parse --git-common-dir 2>/dev/null)/../.claude/work/ref/croc))
+CROC_DIR    ?= $(firstword $(wildcard third_party/croc $(shell git rev-parse --git-common-dir 2>/dev/null)/../third_party/croc))
 
 .PHONY: test-fast test-mem test-pixel test-system test-chip test-gl test-mipmap test-rt-frame rt-frame-png test-overlay test-fw test-croc-real
 test-fast:   ; $(PYTEST) $(TEST_FAST)
@@ -111,7 +111,7 @@ test-croc-real:
 	@if [ -n "$(CROC_DIR)" ] && [ -f "$(CROC_DIR)/Bender.yml" ]; then \
 	  CROC_DIR="$(CROC_DIR)" $(PYTEST) -s tb/croc_real; \
 	else \
-	  echo "SKIP test-croc-real: pulp-platform/croc not found (set CROC_DIR or clone into .claude/work/ref/croc)"; \
+	  echo "SKIP test-croc-real: pulp-platform/croc not found (set CROC_DIR or clone into third_party/croc)"; \
 	fi
 # Golden-model RT demo frame (raygen -> shadow -> shade kernel), 320x240 RGB preview PNG
 RT_FRAME_PNG ?= build/rt_frame/model.png
