@@ -27,7 +27,7 @@ module tb_tex_fetch #(
 
   tex_fetch #(.TEX_CACHE_EN(TEX_CACHE_EN)) dut (
     .clk, .rst_n, .frame_clear, .tiled_en,
-    .req_valid, .tex_base, .req_u, .req_v,
+    .req_valid, .tex_base, .req_u, .req_v, .req_lod(2'd0),
     .resp_valid, .texel_data, .busy,
     .m_req_valid, .m_req_ready, .m_req_addr, .m_req_len,
     .m_rvalid, .m_rdata, .m_done);
