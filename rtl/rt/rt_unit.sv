@@ -93,7 +93,11 @@ module rt_unit (
   logic [1:0]  slab_ax;
   logic        slab_hi;
   logic        slab_miss;
-  logic signed [19:0] slab_tn, slab_tf, slab_p0;
+  logic        slab_rdy;   // slab_mlo/slab_mhi hold (bound - origin) for slab_ax
+  logic        slab_upd;   // both bound products registered; apply min/max to tn/tf
+  logic        slab_fin;   // all axes applied; derive h/tn from registered tn/tf
+  logic signed [19:0] slab_tn, slab_tf, slab_p0, slab_p1;
+  logic signed [16:0] slab_mlo, slab_mhi;
   logic        h0, h1;
   logic [15:0] tn0, tn1;
 
@@ -154,7 +158,6 @@ module rt_unit (
   logic signed [16:0] mul_b;
   logic signed [41:0] mul_p;
 
-  logic signed [15:0] cur_bval;
   logic signed [15:0] cur_oval;
   always @(*) begin
     case (slab_ax)
@@ -162,17 +165,6 @@ module rt_unit (
       2'd1: cur_oval = oy;
       default: cur_oval = oz;
     endcase
-    if (!slab_child) begin
-      case ({slab_hi, slab_ax})
-        3'b000: cur_bval = box0[0]; 3'b001: cur_bval = box0[1]; 3'b010: cur_bval = box0[2];
-        3'b100: cur_bval = box0[3]; 3'b101: cur_bval = box0[4]; default: cur_bval = box0[5];
-      endcase
-    end else begin
-      case ({slab_hi, slab_ax})
-        3'b000: cur_bval = box1[0]; 3'b001: cur_bval = box1[1]; 3'b010: cur_bval = box1[2];
-        3'b100: cur_bval = box1[3]; 3'b101: cur_bval = box1[4]; default: cur_bval = box1[5];
-      endcase
-    end
   end
 
   always @(*) begin
@@ -180,7 +172,7 @@ module rt_unit (
     mul_b = 17'sd0;
     if (st == S_SLAB) begin
       mul_a = {inv_d[slab_ax][23], inv_d[slab_ax]};
-      mul_b = {cur_bval[15], cur_bval} - {cur_oval[15], cur_oval};
+      mul_b = slab_hi ? slab_mhi : slab_mlo;
     end else if (st == S_MT_CALC) begin
       case (mt_step)
         5'd0:  begin mul_a = {{9{e2z[15]}}, e2z}; mul_b = {dy[15], dy}; end
@@ -283,8 +275,14 @@ module rt_unit (
 
   // Slab axis update wires
   logic signed [19:0] sl_lo, sl_hi, sl_tn_next, sl_tf_next;
-  assign sl_lo = ((slab_p0 < slab_clamped) ? slab_p0 : slab_clamped) - 20'sd2;
-  assign sl_hi = ((slab_p0 > slab_clamped) ? slab_p0 : slab_clamped) + 20'sd2;
+  assign sl_lo = ((slab_p0 < slab_p1) ? slab_p0 : slab_p1) - 20'sd2;
+  assign sl_hi = ((slab_p0 > slab_p1) ? slab_p0 : slab_p1) + 20'sd2;
+
+  // Child hit / entry distance from the registered slab interval
+  logic        slab_h;
+  logic [15:0] slab_tn16;
+  assign slab_h    = (slab_tn <= slab_tf) && (slab_tf >= $signed({4'd0, t_min_reg})) && (slab_tn <= $signed({3'd0, t_best_grid}));
+  assign slab_tn16 = (slab_tn < 20'sd0) ? 16'd0 : ((slab_tn > 20'sd65535) ? 16'hFFFF : slab_tn[15:0]);
   assign sl_tn_next = (sl_lo > slab_tn) ? sl_lo : slab_tn;
   assign sl_tf_next = (sl_hi < slab_tf) ? sl_hi : slab_tf;
 
@@ -325,7 +323,9 @@ module rt_unit (
       for (int i = 0; i < 6; i++) begin box0[i] <= 16'sd0; box1[i] <= 16'sd0; end
       ref0 <= EMPTY_REF; ref1 <= EMPTY_REF;
       slab_child <= 1'b0; slab_ax <= 2'd0; slab_hi <= 1'b0; slab_miss <= 1'b0;
-      slab_tn <= 20'sd0; slab_tf <= 20'sd0; slab_p0 <= 20'sd0;
+      slab_rdy <= 1'b0; slab_upd <= 1'b0; slab_fin <= 1'b0;
+      slab_mlo <= 17'sd0; slab_mhi <= 17'sd0;
+      slab_tn <= 20'sd0; slab_tf <= 20'sd0; slab_p0 <= 20'sd0; slab_p1 <= 20'sd0;
       h0 <= 1'b0; h1 <= 1'b0; tn0 <= 16'hFFFF; tn1 <= 16'hFFFF;
       leaf_q0 <= EMPTY_REF; leaf_q1 <= EMPTY_REF; leaf_cnt <= 2'd0;
       cur_tri_idx <= 27'd0; leaf_rem <= 5'd0;
@@ -498,6 +498,9 @@ module rt_unit (
             slab_child <= 1'b0;
             slab_ax    <= 2'd0;
             slab_hi    <= 1'b0;
+            slab_rdy   <= 1'b0;
+            slab_upd   <= 1'b0;
+            slab_fin   <= 1'b0;
             slab_miss  <= ({io_buf[27], io_buf[26], io_buf[25], io_buf[24]} == EMPTY_REF);
             slab_tn    <= {4'd0, t_min_reg};
             slab_tf    <= {3'd0, t_best_grid};
@@ -505,13 +508,17 @@ module rt_unit (
           end
         end
 
-        // 5. Conservative integer AABB slab test for child 0, then child 1
+        // 5. Conservative integer AABB slab test for child 0, then child 1.
+        //    Per non-degenerate axis: (bound - origin) -> lo product -> hi product -> min/max
+        //    update (4 cycles);
+        //    after the last axis one more cycle derives h/tn from the registered interval.
         S_SLAB: begin
           if (slab_miss) begin
             // Finish current child immediately as miss
             if (!slab_child) begin
               h0 <= 1'b0; tn0 <= 16'hFFFF;
               slab_child <= 1'b1; slab_ax <= 2'd0; slab_hi <= 1'b0;
+              slab_rdy   <= 1'b0; slab_upd <= 1'b0; slab_fin <= 1'b0;
               slab_miss  <= (ref1 == EMPTY_REF);
               slab_tn    <= {4'd0, t_min_reg};
               slab_tf    <= {3'd0, t_best_grid};
@@ -519,50 +526,50 @@ module rt_unit (
               h1 <= 1'b0; tn1 <= 16'hFFFF;
               st <= S_NODE_DEC;
             end
+          end else if (slab_fin) begin
+            // Child complete
+            if (!slab_child) begin
+              h0  <= slab_h;
+              tn0 <= slab_tn16;
+              slab_child <= 1'b1; slab_ax <= 2'd0; slab_hi <= 1'b0;
+              slab_rdy   <= 1'b0; slab_upd <= 1'b0; slab_fin <= 1'b0;
+              slab_miss  <= (ref1 == EMPTY_REF);
+              slab_tn    <= {4'd0, t_min_reg};
+              slab_tf    <= {3'd0, t_best_grid};
+            end else begin
+              h1  <= slab_h;
+              tn1 <= slab_tn16;
+              st  <= S_NODE_DEC;
+            end
+          end else if (slab_upd) begin
+            slab_tn  <= sl_tn_next;
+            slab_tf  <= sl_tf_next;
+            slab_upd <= 1'b0;
+            slab_rdy <= 1'b0;
+            slab_hi  <= 1'b0;
+            if (slab_ax == 2'd2) slab_fin <= 1'b1;
+            else                 slab_ax  <= slab_ax + 2'd1;
+          end else if (slab_rdy) begin
+            if (!slab_hi) begin
+              slab_p0 <= slab_clamped;
+              slab_hi <= 1'b1;
+            end else begin
+              slab_p1  <= slab_clamped;
+              slab_upd <= 1'b1;
+            end
           end else if (d_zero[slab_ax]) begin
             if ((cur_oval < cur_bmin_ax) || (cur_oval > cur_bmax_ax)) begin
               slab_miss <= 1'b1;
             end else if (slab_ax == 2'd2) begin
-              // Child complete
-              if (!slab_child) begin
-                h0  <= (slab_tn <= slab_tf) && (slab_tf >= $signed({4'd0, t_min_reg})) && (slab_tn <= $signed({3'd0, t_best_grid}));
-                tn0 <= (slab_tn < 20'sd0) ? 16'd0 : ((slab_tn > 20'sd65535) ? 16'hFFFF : slab_tn[15:0]);
-                slab_child <= 1'b1; slab_ax <= 2'd0; slab_hi <= 1'b0;
-                slab_miss  <= (ref1 == EMPTY_REF);
-                slab_tn    <= {4'd0, t_min_reg};
-                slab_tf    <= {3'd0, t_best_grid};
-              end else begin
-                h1  <= (slab_tn <= slab_tf) && (slab_tf >= $signed({4'd0, t_min_reg})) && (slab_tn <= $signed({3'd0, t_best_grid}));
-                tn1 <= (slab_tn < 20'sd0) ? 16'd0 : ((slab_tn > 20'sd65535) ? 16'hFFFF : slab_tn[15:0]);
-                st  <= S_NODE_DEC;
-              end
+              slab_fin <= 1'b1;
             end else begin
               slab_ax <= slab_ax + 2'd1;
               slab_hi <= 1'b0;
             end
-          end else if (!slab_hi) begin
-            slab_p0 <= slab_clamped;
-            slab_hi <= 1'b1;
           end else begin
-            slab_tn <= sl_tn_next;
-            slab_tf <= sl_tf_next;
-            slab_hi <= 1'b0;
-            if (slab_ax == 2'd2) begin
-              if (!slab_child) begin
-                h0  <= (sl_tn_next <= sl_tf_next) && (sl_tf_next >= $signed({4'd0, t_min_reg})) && (sl_tn_next <= $signed({3'd0, t_best_grid}));
-                tn0 <= (sl_tn_next < 20'sd0) ? 16'd0 : ((sl_tn_next > 20'sd65535) ? 16'hFFFF : sl_tn_next[15:0]);
-                slab_child <= 1'b1; slab_ax <= 2'd0;
-                slab_miss  <= (ref1 == EMPTY_REF);
-                slab_tn    <= {4'd0, t_min_reg};
-                slab_tf    <= {3'd0, t_best_grid};
-              end else begin
-                h1  <= (sl_tn_next <= sl_tf_next) && (sl_tf_next >= $signed({4'd0, t_min_reg})) && (sl_tn_next <= $signed({3'd0, t_best_grid}));
-                tn1 <= (sl_tn_next < 20'sd0) ? 16'd0 : ((sl_tn_next > 20'sd65535) ? 16'hFFFF : sl_tn_next[15:0]);
-                st  <= S_NODE_DEC;
-              end
-            end else begin
-              slab_ax <= slab_ax + 2'd1;
-            end
+            slab_mlo <= {cur_bmin_ax[15], cur_bmin_ax} - {cur_oval[15], cur_oval};
+            slab_mhi <= {cur_bmax_ax[15], cur_bmax_ax} - {cur_oval[15], cur_oval};
+            slab_rdy <= 1'b1;
           end
         end
 
