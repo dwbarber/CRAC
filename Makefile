@@ -89,7 +89,7 @@ TEST_FAST   := model/tests tb/pkg tb/sync2 tb/async_fifo tb/raster_div tb/shader
                tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/perf tb/tex_fetch tb/psram_bus2 tb/anim tb/cmdproc tb/croc tb/copy tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap tb/overlay_csr tb/libcrac
 TEST_MEM    := tb/psram_ctrl
 TEST_PIXEL  := tb/display tb/overlay tb/raster tb/fpga_top tb/simframe tb/top_raster tb/top_gpu
-TEST_SYSTEM := tb/core tb/fpga_full tb/rt_frame tb/fw_rt
+TEST_SYSTEM := tb/core tb/fpga_full tb/rt_frame tb/fw_rt tb/fw_demo
 TEST_CHIP   := tb/chip tb/vsim
 PYTEST      := $(PY) -m pytest -q -p no:warnings -rfE
 
@@ -102,8 +102,8 @@ test-chip:   ; $(PYTEST) $(TEST_CHIP)
 test-mipmap: ; $(PYTEST) tb/mipmap
 test-rt-frame: ; $(PYTEST) tb/rt_frame
 test-overlay: ; $(PYTEST) tb/overlay_csr tb/overlay
-# libcrac firmware (sw/demos/rt_scene.hex) on the RV32I stand-in + crac_croc_top
-test-fw:     ; $(PYTEST) tb/fw_rt
+# libcrac demo firmware (sw/demos/*.hex: rt_scene, mandel_zoom, story, blur, pong) on the RV32I stand-in + crac_croc_top
+test-fw:     ; $(PYTEST) tb/fw_rt tb/fw_demo
 # Golden-model RT demo frame (raygen -> shadow -> shade kernel), 320x240 RGB preview PNG
 RT_FRAME_PNG ?= build/rt_frame/model.png
 rt-frame-png: ; $(PY) scripts/rt_frame.py --out $(RT_FRAME_PNG)

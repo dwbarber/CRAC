@@ -4,7 +4,8 @@
 `default_nettype none
 module rv32i_obi_cpu #(
   parameter logic [31:0] RESET_PC = 32'h1000_0000,
-  parameter string       INIT_HEX = "boot_ring.hex"
+  parameter string       INIT_HEX = "boot_ring.hex",
+  parameter int          SRAM_WORDS = 1024     // power of two; SRAM at RESET_PC, status words at the top
 ) (
   input  wire logic        clk,
   input  wire logic        rst_n,
@@ -21,16 +22,17 @@ module rv32i_obi_cpu #(
   input  wire logic        obi_err,
   output logic [31:0]      sentinel
 );
-  logic [31:0] sram [0:1023];
+  localparam int SAW = $clog2(SRAM_WORDS);
+  logic [31:0] sram [0:SRAM_WORDS-1];
   logic [31:0] regs [0:31];
   logic [31:0] pc, ir;
   logic [3:0]  aid_cnt;
 
   initial begin
-    for (int i = 0; i < 1024; i++) sram[i] = 32'd0;
+    for (int i = 0; i < SRAM_WORDS; i++) sram[i] = 32'd0;
     $readmemh(INIT_HEX, sram);
   end
-  assign sentinel = sram[1022]; // 0x1000_0FF8
+  assign sentinel = sram[SRAM_WORDS-2]; // 0x1000_0FF8 for 4 KiB
 
   // Decode fields
   logic [6:0]  op;
@@ -55,10 +57,12 @@ module rv32i_obi_cpu #(
   assign rv1 = (rs1 == 5'd0) ? 32'd0 : regs[rs1];
   assign rv2 = (rs2 == 5'd0) ? 32'd0 : regs[rs2];
 
-  logic [31:0] alu_b, alu_res;
+  logic [31:0] alu_b, alu_res, sra_res;
   logic        is_imm_op;
   assign is_imm_op = (op == 7'b0010011);
   assign alu_b = is_imm_op ? imm_i : rv2;
+  // Separate assign: inside the ?: below the unsigned operand would make >>> a logical shift.
+  assign sra_res = $signed(rv1) >>> alu_b[4:0];
   always @(*) begin
     case (f3)
       3'b000: alu_res = (!is_imm_op && f7[5]) ? (rv1 - alu_b) : (rv1 + alu_b);
@@ -66,7 +70,7 @@ module rv32i_obi_cpu #(
       3'b010: alu_res = ($signed(rv1) < $signed(alu_b)) ? 32'd1 : 32'd0;
       3'b011: alu_res = (rv1 < alu_b) ? 32'd1 : 32'd0;
       3'b100: alu_res = rv1 ^ alu_b;
-      3'b101: alu_res = f7[5] ? ($signed(rv1) >>> alu_b[4:0]) : (rv1 >> alu_b[4:0]);
+      3'b101: alu_res = f7[5] ? sra_res : (rv1 >> alu_b[4:0]);
       3'b110: alu_res = rv1 | alu_b;
       3'b111: alu_res = rv1 & alu_b;
     endcase
@@ -96,6 +100,8 @@ module rv32i_obi_cpu #(
   logic [1:0]  mem_off;
   logic [4:0]  mem_rd;
   logic [31:0] eff_addr, ld_word;
+  logic        in_sram;
+  assign in_sram = ((eff_addr - RESET_PC) >> (SAW + 2)) == 32'd0;
 
   function automatic logic [31:0] fmt_load(input logic [31:0] w, input logic [2:0] lf3, input logic [1:0] loff);
     logic [7:0]  b;
@@ -138,7 +144,7 @@ module rv32i_obi_cpu #(
       regs[0] <= 32'd0;
       case (st)
         S_FETCH: begin
-          ir <= sram[pc[11:2]];
+          ir <= sram[pc[SAW+1:2]];
           st <= S_EXEC;
         end
         S_EXEC: begin
@@ -153,8 +159,8 @@ module rv32i_obi_cpu #(
               pc <= pc + 32'd4; st <= S_FETCH;
             end
             7'b0000011: begin // LOAD
-              if (eff_addr[31:12] == 20'h10000) begin
-                ld_word = sram[eff_addr[11:2]];
+              if (in_sram) begin
+                ld_word = sram[eff_addr[SAW+1:2]];
                 if (rd != 0) regs[rd] <= fmt_load(ld_word, f3, eff_addr[1:0]);
                 pc <= pc + 32'd4; st <= S_FETCH;
               end else begin
@@ -165,9 +171,9 @@ module rv32i_obi_cpu #(
               end
             end
             7'b0100011: begin // STORE
-              if (eff_addr[31:12] == 20'h10000) begin
+              if (in_sram) begin
                 for (int b = 0; b < 4; b++)
-                  if (st_be[b]) sram[eff_addr[11:2]][b*8 +: 8] <= st_wdata[b*8 +: 8];
+                  if (st_be[b]) sram[eff_addr[SAW+1:2]][b*8 +: 8] <= st_wdata[b*8 +: 8];
                 pc <= pc + 32'd4; st <= S_FETCH;
               end else begin
                 obi_we <= 1'b1; obi_be <= st_be; obi_addr <= eff_addr; obi_wdata <= st_wdata;
