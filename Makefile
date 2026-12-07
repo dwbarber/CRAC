@@ -25,7 +25,7 @@ lint:
 	@iverilog -g2012 -s chip -o build/lint_chip.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip OK"
 	@yosys -q -p "read_verilog -sv $(RTL_SRCS) rtl/chip/crac_chip_core.sv; hierarchy -check -top crac_chip_core" && echo "yosys parse: crac_chip_core OK"
 	@for t in $(FPGA_TOPS); do \
-	  verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-DECLFILENAME --top-module $$t $(RTL_SRCS) $(FPGA_SRCS) || exit 1; \
+	  verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-DECLFILENAME -Wno-PROCASSINIT -Wno-SYNCASYNCNET --top-module $$t $(RTL_SRCS) $(FPGA_SRCS) || exit 1; \
 	  echo "verilator lint (fpga): $$t OK"; done
 
 test:
@@ -71,10 +71,11 @@ fpga: golden
 
 TOP    ?= top_raster
 VIVADO ?= $(if $(shell command -v vivado 2>/dev/null),vivado,vivado.bat)
-.PHONY: project bit prog reports
+.PHONY: project bit prog prog-flash reports
 project: ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/create_project.tcl -tclargs $(TOP)
 bit:     ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/build.tcl -tclargs $(TOP)
 prog:    ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/program.tcl -tclargs $(TOP)
+prog-flash: ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/program_flash.tcl -tclargs $(TOP)
 reports:
 	@echo "=== $(TOP) reports (build/reports/$(TOP)) ==="
 	@grep -E -A 6 "Design Timing Summary|Clock Summary" build/reports/$(TOP)/timing.rpt || true

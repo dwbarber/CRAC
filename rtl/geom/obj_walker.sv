@@ -68,7 +68,7 @@ module obj_walker (
             cur_cnt         <= (obj_count > 5'd16) ? 5'd16 : obj_count;
             idx             <= 5'd0;
             obj_frame_begin <= 1'b1;
-            st              <= (obj_count == 5'd0) ? W_EOF : W_DRAIN;
+            st <= wst_e'((obj_count == 5'd0) ? W_EOF : W_DRAIN);
           end
         end
         W_DRAIN: begin

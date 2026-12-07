@@ -81,6 +81,9 @@ module tb_simframe #(
 `endif
 
   `include "fb_dump.svh"
+  int unsigned n_csr_calls = 0, n_csr_accepts = 0;
+  bit verbose;
+  initial verbose = $test$plusargs("VERBOSE");
 
   // ---------------------------------------------------------------- VGA capture
   logic cap_en = 1'b0;
@@ -114,7 +117,6 @@ module tb_simframe #(
     while (!csr_rvalid) @(negedge clk_core);
   endtask
   // Count accepted CSR writes: each csr_write must be exactly one accept (checked at the end).
-  int unsigned n_csr_calls = 0, n_csr_accepts = 0;
   always @(posedge clk_core) if (rst_core_n && csr_req && csr_gnt) n_csr_accepts++;
 
   // ---------------------------------------------------------------- scene -> records
@@ -123,8 +125,6 @@ module tb_simframe #(
   endfunction
 
   int ntri = 0, nwords = 0;
-  bit verbose;
-  initial verbose = $test$plusargs("VERBOSE");
   real        x[3], y[3];      // current triangle (filled by the scene parser)
   logic [7:0] iv[3];
   task automatic push_tri(input logic [3:0] pal, input logic [1:0] ramp, input bit gouraud, input bit dither);

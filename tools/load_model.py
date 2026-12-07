@@ -7,6 +7,10 @@ Built-in targets (no external files needed):
   stage_b_demo  4-object procedural Stage B textured scene
   cube, torus, combo, rings, icosphere, saturn, pyramid, helix, city
 
+List what is available (no board needed):
+  python3 tools/load_model.py --models      # model names, size, stage, description
+  python3 tools/load_model.py --options     # every CLI option as a markdown table
+
 Examples:
   python3 tools/load_model.py suzanne --ramp-shades 16 --rgb444 studio_444 --no-dither --soft-h --preview /tmp/suz_vq.png --no-upload
   python3 tools/load_model.py mario --preview /tmp/mario_vq.png --no-upload
@@ -141,6 +145,83 @@ def render_preview(img: bytes, pose_tuple, out_png: Path, bayer2=False, tex_jitt
     print(f"preview saved: {out_png} (640x480, {tri_count} tris)")
 
 
+# name -> (stage, description). Triangle counts are those of the default build.
+MODEL_INFO = {
+    "suzanne":      ("A", 968, "Blender monkey head (assets/models/suzanne.obj); single color ramp, see --color"),
+    "mario":        ("B", 722, "2-object textured Mario scene (assets/models/mario_*.obj + mario_tex.png)"),
+    "stage_b_demo": ("B", 176, "4-object procedural textured scene (2 textures)"),
+    "cube":         ("A", 12,  "procedural cube"),
+    "torus":        ("A", 256, "procedural torus, the donut (green ramp by default)"),
+    "combo":        ("A", 276, "procedural combination of shapes"),
+    "rings":        ("A", 384, "procedural nested rings"),
+    "icosphere":    ("A", 320, "procedural icosphere (blue ramp by default)"),
+    "saturn":       ("A", 208, "ringed planet with a moon, uses its own built-in palette"),
+    "pyramid":      ("A", 16,  "procedural pyramid"),
+    "helix":        ("A", 280, "procedural helix"),
+    "city":         ("A", 156, "procedural city blocks"),
+}
+
+# option groups for the --options table
+OPTION_GROUPS = [
+    ("Connection", ["--port"]),
+    ("Lighting & shading", ["--light-deg", "--spin-light", "--flat", "--two-sided", "--no-dither", "--dither",
+                            "--ramp-shades", "--color", "--single-color", "--palette", "--rgb444", "--shader"]),
+    ("Display / raster extras", ["--bayer2", "--tex-jitter", "--scanlines", "--soft-h"]),
+    ("Camera & spin", ["--scale", "--dist", "--rot-x", "--rot-y", "--spin-x", "--spin-y", "--no-spin"]),
+    ("Output target", ["--preview", "--no-upload", "--flash"]),
+]
+# options that are only applied by a live UART upload (CSR writes), not baked into a --flash image
+# effective defaults that main() applies in code (argparse default is None/off for these)
+DEFAULT_TEXT = {
+    "--port": "COM3 (Linux: /dev/ttyUSB1)",
+    "--dither": "auto (on for 4 shades)",
+    "--no-dither": "auto (on for 4 shades)",
+    "--scale": "1.35 (mario: 1.52)",
+    "--dist": "4.5 (mario: 3.6)",
+    "--rot-x": "33.75 (mario: 5.6)",
+    "--rot-y": "0 (mario: 22.5)",
+    "--palette": "model's own / default",
+    "--rgb444": "off (RGB222 palette)",
+}
+LIVE_ONLY = {"--rgb444", "--soft-h", "--scanlines", "--bayer2", "--tex-jitter"}
+
+
+def models_table() -> str:
+    rows = ["| Model | Stage | Triangles | Description |", "|---|---|---|---|"]
+    for name in ALL_TARGETS:
+        stage, tris, desc = MODEL_INFO.get(name, ("A", "?", "built-in model"))
+        rows.append(f"| `{name}` | {stage} | {tris} | {desc} |")
+    rows.append("")
+    rows.append("Any `.obj`, `.stl` or `.blend` file path also works as the model argument "
+                "(see tools/render_model.py for `--texture`).")
+    return "\n".join(rows)
+
+
+def options_table(ap) -> str:
+    by_flag = {}
+    for act in ap._actions:
+        for fl in act.option_strings:
+            if fl.startswith("--"):
+                by_flag[fl] = act
+    out = []
+    for group, flags in OPTION_GROUPS:
+        out += [f"### {group}", "", "| Option | Value | Default | Description |", "|---|---|---|---|"]
+        for fl in flags:
+            act = by_flag[fl]
+            names = ", ".join(f"`{o}`" for o in act.option_strings)
+            if act.nargs == 0:
+                val, dflt = "flag", "off"
+            else:
+                val = ", ".join(str(c) for c in act.choices) if act.choices else \
+                    getattr(act.type, "__name__", "text")
+                dflt = "-" if act.default is None else str(act.default)
+            dflt = DEFAULT_TEXT.get(fl, dflt)
+            note = " *(live upload only, not stored by `--flash`)*" if fl in LIVE_ONLY else ""
+            out.append(f"| {names} | {val} | {dflt} | {act.help}{note} |")
+        out.append("")
+    return "\n".join(out)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("model", help=f"Target name ({', '.join(ALL_TARGETS)}) or .obj/.stl/.blend path")
@@ -176,6 +257,15 @@ def main(argv=None) -> int:
     ap.add_argument("--preview", type=Path, default=None, help="render a 640x480 golden preview PNG")
     ap.add_argument("--flash", action="store_true", help="burn permanently to Flash @ 0 instead of PSRAM")
     ap.add_argument("--no-upload", action="store_true", help="build/preview only; do not talk to hardware")
+    ap.add_argument("--models", action="store_true", help="list the built-in model names and exit")
+    ap.add_argument("--options", action="store_true", help="print all options as a markdown table and exit")
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if "--models" in raw:
+        print(models_table())
+        return 0
+    if "--options" in raw:
+        print(options_table(ap))
+        return 0
     a = ap.parse_args(argv)
 
     key = a.model.lower()

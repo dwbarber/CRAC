@@ -126,7 +126,7 @@ module boot_fsm #(
           B_PAL_RD: begin
             widx <= widx + 1'b1;
             `BOOT_MEM(1'b0, IMG_BASE + {19'd0, widx + 4'd1, 2'b00})
-            bst <= (widx == 4'd7) ? B_SHD : B_PAL;
+            bst <= bst_e'((widx == 4'd7) ? B_SHD : B_PAL);
           end
           B_SHD: begin
             `BOOT_CSR(crac_pkg::CSR_SHADER_PROG0 + {7'd0, widx[2:0], 2'b00}, w)
@@ -139,7 +139,7 @@ module boot_fsm #(
           end
           B_SLEN: begin
             `BOOT_CSR(crac_pkg::CSR_SHADER_LEN, {26'd0, slen});
-            off <= '0; bst <= ver2 ? B_TBL_RD : B_COPY_RD;
+            off <= '0; bst <= bst_e'(ver2 ? B_TBL_RD : B_COPY_RD);
           end
           B_TBL_RD:
             if (off >= 24'd512) begin off <= '0; bst <= B_COPY_RD; end
@@ -150,7 +150,7 @@ module boot_fsm #(
           B_COPY_RD:
             if (off >= size) begin
               off <= '0;
-              bst <= ver2 ? ((ntex != 8'd0) ? B_TEX_RD : B_TBASE) : (geom ? B_NTRI : B_CTRL);
+              bst <= bst_e'(ver2 ? ((ntex != 8'd0) ? B_TEX_RD : B_TBASE) : (geom ? B_NTRI : B_CTRL));
             end else begin
               `BOOT_MEM(1'b0, IMG_BASE + (ver2 ? 25'h240 : 25'h40) + {1'b0, off});
               bst <= B_COPY_WR;

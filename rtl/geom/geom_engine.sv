@@ -279,7 +279,7 @@ module geom_engine (
           if (obj_en && obj_ext_ctrl) begin
             if (obj_start) begin
               j <= '0;
-              st <= obj_frame_begin ? S_POSE : S_SPIN;
+              st <= st_e'(obj_frame_begin ? S_POSE : S_SPIN);
             end
           end else if (en) begin
             st <= S_POSE;
@@ -295,7 +295,7 @@ module geom_engine (
           if (pb[0] && !pb[8]) cam_dist <= (cam_dist > DIST_MAX - 16'd16) ? DIST_MAX : cam_dist + 16'd16;
           spin_en <= spin_n; sel_prev <= pb[2];
           cnt_emit <= '0; cnt_rej <= '0; cyc_cnt <= 32'd1;
-          j <= '0; st <= obj_en ? S_SPIN : S_MAT;
+          j <= '0; st <= st_e'(obj_en ? S_SPIN : S_MAT);
         end
         S_SPIN: begin
           if (j == 5'd0) begin
@@ -395,7 +395,7 @@ module geom_engine (
             obj_done <= 1'b1;
             st <= S_IDLE;
           end else begin
-            st <= en ? S_POSE : S_IDLE;
+            st <= st_e'(en ? S_POSE : S_IDLE);
           end
         end
         default: st <= S_IDLE;
