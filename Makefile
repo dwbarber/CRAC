@@ -86,7 +86,7 @@ reports:
 
 # Test groups: disjoint, together they are the whole suite (tb/pkg/test_test_groups.py checks).
 TEST_FAST   := model/tests tb/pkg tb/sync2 tb/async_fifo tb/raster_div tb/shader tb/feeder tb/geom \
-               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/perf tb/tex_fetch tb/psram_bus2 tb/anim tb/cmdproc tb/croc tb/copy tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap tb/overlay_csr
+               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/perf tb/tex_fetch tb/psram_bus2 tb/anim tb/cmdproc tb/croc tb/copy tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap tb/overlay_csr tb/libcrac
 TEST_MEM    := tb/psram_ctrl
 TEST_PIXEL  := tb/display tb/overlay tb/raster tb/fpga_top tb/simframe tb/top_raster tb/top_gpu
 TEST_SYSTEM := tb/core tb/fpga_full tb/rt_frame
