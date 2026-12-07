@@ -100,17 +100,39 @@ def shade_index(h, i8, xs, ys, bayer2=False):
     level = np.minimum((i8 * (L - 1) + d) >> 8, L - 1)
     return (h.pal_base + level) & 15
 
+def tile_texture_4bpp(linear_32k: bytes) -> bytes:
+    """Convert linear 256x256 4bpp texture (v<<7 | u>>1) to 4x4 tiled layout (8 B/tile)."""
+    src = np.frombuffer(linear_32k, dtype=np.uint8)
+    out = bytearray(32768)
+    for ty in range(64):
+        for tx in range(64):
+            dst_base = ((ty << 6) | tx) << 3
+            for dy in range(4):
+                v = (ty << 2) | dy
+                u0 = tx << 2
+                s_off = (v << 7) | (u0 >> 1)
+                out[dst_base + dy * 2] = src[s_off]
+                out[dst_base + dy * 2 + 1] = src[s_off + 1]
+    return bytes(out)
+
+
 def fetch_texels(u8, v8, passed, tex_mem, tex_base=0, tex_bpp=4, tex_cache=0,
-                 cache_scope="span", cache_tags=None):
+                 cache_scope="span", cache_tags=None, tex_tiled=False):
     """Fetch 256x256 indexed texels for Z-passing pixels in 16-px hardware span order.
     Returns (texels_array, pixel_count, psram_byte_misses, cache_tags).
-    4 bpp layout: 32 KiB, byte offset = (v << 7) | (u >> 1), even u = low nibble.
+    4 bpp linear layout: 32 KiB, byte offset = (v << 7) | (u >> 1), even u = low nibble.
+    4 bpp tiled layout (tex_tiled=True): 64x64 4x4 tiles x 8 B/tile, tile_id = (v>>2)<<6 | (u>>2).
     2 bpp layout: 16 KiB, byte offset = (v << 6) | (u >> 2), shift = (u & 3) * 2.
     """
     h, w = passed.shape
     tex = np.zeros((h, w), dtype=np.int64)
     if tex_bpp == 4:
-        baddr = tex_base + ((v8 << 7) | (u8 >> 1))
+        if tex_tiled:
+            tile_id = ((v8 >> 2) << 6) | (u8 >> 2)
+            in_byte = ((v8 & 3) << 1) | ((u8 >> 1) & 1)
+            baddr = tex_base + (tile_id << 3) + in_byte
+        else:
+            baddr = tex_base + ((v8 << 7) | (u8 >> 1))
         shift = (u8 & 1) * 4
         mask = 0xF
     elif tex_bpp == 2:
@@ -133,8 +155,24 @@ def fetch_texels(u8, v8, passed, tex_mem, tex_base=0, tex_bpp=4, tex_cache=0,
     tex_vals = (raw_arr[baddr % mem_len].astype(np.int64) >> shift) & mask
     tex = np.where(passed, tex_vals, 0)
 
-    # Walk exact 16-px hardware spans along covered pixels to count PSRAM byte reads/misses
+    # Walk exact 16-px hardware spans along covered pixels to count PSRAM byte/tile misses
     npx = int(passed.sum())
+    if tex_tiled:
+        # 4-entry direct-mapped 4x4 tile cache with 2D-XOR slot index ((u>>2) ^ (v>>2)) & 3
+        tags = list(cache_tags) if (cache_tags is not None and len(cache_tags) == 4) else [-1] * 4
+        misses = 0
+        for ry in range(h):
+            for cx in range(w):
+                if not passed[ry, cx]:
+                    continue
+                u, v = int(u8[ry, cx]), int(v8[ry, cx])
+                slot = ((u >> 2) ^ (v >> 2)) & 3
+                tag = ((v >> 2) << 4) | (u >> 4)
+                if tags[slot] != tag:
+                    tags[slot] = tag
+                    misses += 1
+        return tex, npx, misses, tags
+
     if tex_cache <= 0:
         return tex, npx, npx, cache_tags
 
@@ -260,7 +298,7 @@ def span_requests(h, vs, zbuf, screendoor=0, bb=0x10000, zb=0x20000):
 
 def draw(h, vs, color, zbuf, sh=None, uv_en=False, tex_mem=None, tex_base=0,
          tex_bpp=4, tex_cache=0, cache_scope="span", tex_stats=None, bayer2=False,
-         tex_jitter=False, screendoor=0):
+         tex_jitter=False, screendoor=0, tex_tiled=False):
     """Rasterize one triangle into color (H,W) uint8 and zbuf (H,W) uint8, in place.
     sh = (program bytes, length, frame number): runs the M1.8 pixel shader when h.shader."""
     s = setup(h, vs)
@@ -301,6 +339,7 @@ def draw(h, vs, color, zbuf, sh=None, uv_en=False, tex_mem=None, tex_base=0,
                 tex, npx, misses, next_tags = fetch_texels(
                     uv[0], uv[1], passed, tex_mem, tex_base=tex_base, tex_bpp=tex_bpp,
                     tex_cache=tex_cache, cache_scope=cache_scope, cache_tags=prev_tags,
+                    tex_tiled=tex_tiled,
                 )
                 if tex_stats is not None:
                     tex_stats["tex_pixels"] = tex_stats.get("tex_pixels", 0) + npx
@@ -317,11 +356,12 @@ class Renderer:
     """Double-buffered frame renderer, mirroring raster_top's frame flow."""
     def __init__(self, clear_color=0, clear_z=0xFF, clear_color_en=True, clear_z_en=True, prog=b"", plen=0,
                  uv_en=False, tex_mem=None, tex_base=0, tex_bpp=4, tex_cache=0, cache_scope="span",
-                 tex_stats=None, bayer2=False, tex_jitter=False, screendoor=0):
+                 tex_stats=None, bayer2=False, tex_jitter=False, screendoor=0, tex_tiled=False):
         self.uv_en = uv_en                 # raster_top UV_EN: the U/V interpolator slot
         self.bayer2 = bayer2
         self.tex_jitter = tex_jitter
         self.screendoor = screendoor
+        self.tex_tiled = tex_tiled
         self.tex_mem = tex_mem
         self.tex_base = tex_base
         self.tex_bpp = tex_bpp
@@ -353,7 +393,7 @@ class Renderer:
                     tex_mem=t_mem, tex_base=t_base, tex_bpp=self.tex_bpp,
                     tex_cache=self.tex_cache, cache_scope=self.cache_scope,
                     tex_stats=self.tex_stats, bayer2=self.bayer2, tex_jitter=self.tex_jitter,
-                    screendoor=self.screendoor,
+                    screendoor=self.screendoor, tex_tiled=self.tex_tiled,
                 )
         img = col.copy()
         self.back ^= 1
