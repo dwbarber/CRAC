@@ -87,13 +87,15 @@ module crac_top #(
 
   // Flash boot FSM
   logic        bm_valid, bm_ready, bm_we, bm_wready, bm_rvalid, bm_done;
+  logic        bm_fcopy_req, bm_fcopy_ack;
   logic [24:0] bm_addr;
   logic [7:0]  bm_len, bm_wdata, boot_status;
-  boot_fsm #(.EN(BOOT_EN)) u_boot (.clk(clk_core), .rst_n(rst_core_n), .mem_ready, .boot_done,
+  boot_fsm #(.EN(BOOT_EN), .COPY_EN(COPY_EN)) u_boot (.clk(clk_core), .rst_n(rst_core_n), .mem_ready, .boot_done,
     .status(boot_status),
     .csr_req(b_req), .csr_gnt(b_gnt), .csr_we(b_we), .csr_addr(b_addr), .csr_wdata(b_wdata), .csr_rvalid(b_rvalid),
     .req_valid(bm_valid), .req_ready(bm_ready), .req_we(bm_we), .req_addr(bm_addr), .req_len(bm_len),
-    .wdata(bm_wdata), .wready(bm_wready), .rdata(mem_rdata), .rvalid(bm_rvalid), .mdone(bm_done));
+    .wdata(bm_wdata), .wready(bm_wready), .rdata(mem_rdata), .rvalid(bm_rvalid), .mdone(bm_done),
+    .fcopy_req(bm_fcopy_req), .fcopy_ack(bm_fcopy_ack));
 
   // SNES gamepad poller
   logic [11:0] pad_btn;
@@ -114,7 +116,7 @@ module crac_top #(
     .boot_done, .boot_status, .pad_btn, .pad_present,
     .boot_req_valid(bm_valid), .boot_req_ready(bm_ready), .boot_req_we(bm_we), .boot_req_addr(bm_addr),
     .boot_req_len(bm_len), .boot_wdata(bm_wdata), .boot_wready(bm_wready), .boot_rvalid(bm_rvalid),
-    .boot_mdone(bm_done), .mem_ready,
+    .boot_mdone(bm_done), .boot_fcopy_req(bm_fcopy_req), .boot_fcopy_ack(bm_fcopy_ack), .mem_ready,
     .p4_req_valid, .p4_req_ready, .p4_req_we, .p4_req_addr, .p4_req_len, .p4_wdata, .p4_wready,
     .p4_rvalid, .p4_done, .mem_rdata,
     .force_bars, .btn_pause, .btn_step, .btn_next,

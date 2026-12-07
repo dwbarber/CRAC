@@ -49,6 +49,8 @@ module crac_core #(
   output logic             boot_wready,
   output logic             boot_rvalid,
   output logic             boot_mdone,
+  output logic             boot_fcopy_req,
+  input  wire logic        boot_fcopy_ack,
   output logic             mem_ready,
   // External spare port P4
   input  wire logic        p4_req_valid,
@@ -522,16 +524,18 @@ module crac_core #(
       .clk(clk_core), .rst_n(rst_core_n),
       .csr_wr(x_req && x_we && x_copy), .csr_addr(x_addr), .csr_wdata(x_wdata), .csr_rdata(copy_rdata),
       .busy(copy_busy), .done_evt(copy_done_evt),
+      .flash_quad(flash_quad), .fcopy_req(boot_fcopy_req), .fcopy_ack(boot_fcopy_ack),
       .m_req_valid(cpy_m_valid), .m_req_ready(cpy_m_ready), .m_req_we(cpy_m_we),
       .m_req_addr(cpy_m_addr), .m_req_len(cpy_m_len), .m_wdata(cpy_m_wdata),
       .m_wready(cpy_m_wready), .m_rdata(m_p4_rdata), .m_rvalid(cpy_m_rvalid), .m_done(cpy_m_done)
     );
   end else begin : g_nocopy
     assign copy_rdata = 32'd0; assign copy_busy = 1'b0; assign copy_done_evt = 1'b0;
+    assign boot_fcopy_req = 1'b0;
     assign cpy_m_valid = 1'b0; assign cpy_m_we = 1'b0; assign cpy_m_addr = 25'd0;
     assign cpy_m_len = 8'd0; assign cpy_m_wdata = 8'd0;
     logic unused_cpy;
-    assign unused_cpy = ^{cpy_m_ready, cpy_m_wready, cpy_m_rvalid, cpy_m_done};
+    assign unused_cpy = ^{cpy_m_ready, cpy_m_wready, cpy_m_rvalid, cpy_m_done, boot_fcopy_ack};
   end endgenerate
 
   // Shared Port 4 client_mux (0=tex, 1=cp, 2=copy, 3=lsu, 4=mac, 5=rt, 6=ext_p4)

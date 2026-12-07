@@ -1,5 +1,6 @@
-// copy_engine.sv: PSRAM-to-PSRAM COPY and 32-bit repeating pattern FILL DMA engine.
-// Transfers in <= 32-byte bursts via client_mux so strict-priority P0 scanout never underruns.
+// copy_engine.sv: PSRAM-to-PSRAM COPY, 32-bit repeating FILL, and post-boot QSPI FLASH_COPY DMA engine.
+// Transfers in <= 32 B bursts (PSRAM) or <= 16 B / 4 B bursts (quad / 1-bit flash) via client_mux
+// so strict-priority P0 scanout never underruns. FLASH_COPY gates flash reads via boot_fsm handshake.
 // Additive CSRs 0x320..0x32C; gated by COPY_EN in crac_core.sv. Yosys 0.33 compliant.
 `default_nettype none
 module copy_engine (
@@ -16,6 +17,11 @@ module copy_engine (
   output logic             busy,
   output logic             done_evt,
 
+  // Post-boot QSPI flash handshake with boot_fsm + active flash read width
+  input  wire logic        flash_quad,
+  output logic             fcopy_req,
+  input  wire logic        fcopy_ack,
+
   // Memory client interface (plugged into client_mux slot 2)
   output logic             m_req_valid,
   input  wire logic        m_req_ready,
@@ -29,14 +35,15 @@ module copy_engine (
   input  wire logic        m_done
 );
   localparam logic [2:0]
-    S_IDLE    = 3'd0,
-    S_RD_REQ  = 3'd1,
-    S_RD_DATA = 3'd2,
-    S_WR_REQ  = 3'd3,
-    S_WR_DATA = 3'd4;
+    S_IDLE       = 3'd0,
+    S_RD_REQ     = 3'd1,
+    S_RD_DATA    = 3'd2,
+    S_WR_REQ     = 3'd3,
+    S_WR_DATA    = 3'd4,
+    S_FLASH_WAIT = 3'd5;
 
   logic [2:0]  st;
-  logic        fill_mode, done_f;
+  logic        fill_mode, flash_mode, flash_active, done_f, err_f;
   logic [31:0] src_reg;
   logic [24:0] dst_reg;
   logic [19:0] len_reg;
@@ -49,11 +56,12 @@ module copy_engine (
 
   logic [7:0]  buf_mem [0:31];
 
-  assign busy = (st != S_IDLE);
+  assign busy      = (st != S_IDLE);
+  assign fcopy_req = (st != S_IDLE) && flash_active;
 
   always @(*) begin
     case (csr_addr)
-      crac_pkg::CSR_COPY_CTRL: csr_rdata = {28'd0, done_f, busy, fill_mode, 1'b0};
+      crac_pkg::CSR_COPY_CTRL: csr_rdata = {26'd0, flash_mode, err_f, done_f, busy, fill_mode, 1'b0};
       crac_pkg::CSR_COPY_SRC:  csr_rdata = src_reg;
       crac_pkg::CSR_COPY_DST:  csr_rdata = {7'd0, dst_reg};
       crac_pkg::CSR_COPY_LEN:  csr_rdata = {12'd0, len_reg};
@@ -61,8 +69,13 @@ module copy_engine (
     endcase
   end
 
+  logic        go_flash;
+  logic [5:0]  max_chunk_go, max_chunk_cur;
   logic [19:0] rem_next;
-  assign rem_next = rem - {14'd0, chunk};
+  assign go_flash      = !csr_wdata[1] && (csr_wdata[5] || !src_reg[24]);
+  assign max_chunk_go  = go_flash     ? (flash_quad ? 6'd16 : 6'd4) : 6'd32;
+  assign max_chunk_cur = flash_active ? (flash_quad ? 6'd16 : 6'd4) : 6'd32;
+  assign rem_next      = rem - {14'd0, chunk};
 
   assign m_req_valid = (st == S_RD_REQ) || (st == S_WR_REQ);
   assign m_req_we    = (st == S_WR_REQ);
@@ -72,19 +85,22 @@ module copy_engine (
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      st        <= S_IDLE;
-      fill_mode <= 1'b0;
-      done_f    <= 1'b0;
-      done_evt  <= 1'b0;
-      src_reg   <= 32'd0;
-      dst_reg   <= 25'd0;
-      len_reg   <= 20'd0;
-      cur_src   <= 25'd0;
-      cur_dst   <= 25'd0;
-      rem       <= 20'd0;
-      chunk     <= 6'd0;
-      idx       <= 5'd0;
-      fill_off  <= 2'd0;
+      st           <= S_IDLE;
+      fill_mode    <= 1'b0;
+      flash_mode   <= 1'b0;
+      flash_active <= 1'b0;
+      done_f       <= 1'b0;
+      err_f        <= 1'b0;
+      done_evt     <= 1'b0;
+      src_reg      <= 32'd0;
+      dst_reg      <= 25'd0;
+      len_reg      <= 20'd0;
+      cur_src      <= 25'd0;
+      cur_dst      <= 25'd0;
+      rem          <= 20'd0;
+      chunk        <= 6'd0;
+      idx          <= 5'd0;
+      fill_off     <= 2'd0;
       for (int i = 0; i < 32; i++) buf_mem[i] <= 8'd0;
     end else begin
       done_evt <= 1'b0;
@@ -94,20 +110,33 @@ module copy_engine (
         case (csr_addr)
           crac_pkg::CSR_COPY_CTRL: begin
             if (csr_wdata[3]) done_f <= 1'b0; // W1C done
+            if (csr_wdata[4]) err_f  <= 1'b0; // W1C err
             if (!busy) begin
-              fill_mode <= csr_wdata[1];
+              fill_mode  <= csr_wdata[1];
+              flash_mode <= csr_wdata[5];
               if (csr_wdata[0]) begin
-                if (len_reg == 20'd0) begin
+                if (csr_wdata[1] && csr_wdata[5]) begin
+                  err_f    <= 1'b1;
+                  done_f   <= 1'b1;
+                  done_evt <= 1'b1;
+                end else if (len_reg == 20'd0) begin
+                  err_f    <= 1'b0;
+                  done_f   <= 1'b1;
+                  done_evt <= 1'b1;
+                end else if (!dst_reg[24]) begin
+                  err_f    <= 1'b1;
                   done_f   <= 1'b1;
                   done_evt <= 1'b1;
                 end else begin
-                  cur_src  <= src_reg[24:0];
-                  cur_dst  <= dst_reg;
-                  rem      <= len_reg;
-                  chunk    <= (len_reg > 20'd32) ? 6'd32 : len_reg[5:0];
-                  idx      <= 5'd0;
-                  fill_off <= 2'd0;
-                  st       <= csr_wdata[1] ? S_WR_REQ : S_RD_REQ;
+                  err_f        <= 1'b0;
+                  flash_active <= go_flash;
+                  cur_src      <= go_flash ? {1'b0, src_reg[23:0]} : src_reg[24:0];
+                  cur_dst      <= dst_reg;
+                  rem          <= len_reg;
+                  chunk        <= (len_reg > {14'd0, max_chunk_go}) ? max_chunk_go : len_reg[5:0];
+                  idx          <= 5'd0;
+                  fill_off     <= 2'd0;
+                  st           <= csr_wdata[1] ? S_WR_REQ : (go_flash ? S_FLASH_WAIT : S_RD_REQ);
                 end
               end
             end
@@ -121,6 +150,9 @@ module copy_engine (
 
       // DMA FSM
       case (st)
+        S_FLASH_WAIT: begin
+          if (fcopy_ack) st <= S_RD_REQ;
+        end
         S_RD_REQ: begin
           if (m_req_ready) begin
             idx <= 5'd0;
@@ -150,15 +182,17 @@ module copy_engine (
           end
           if (m_done) begin
             if (rem <= {14'd0, chunk}) begin
-              rem      <= 20'd0;
-              done_f   <= 1'b1;
-              done_evt <= 1'b1;
-              st       <= S_IDLE;
+              rem          <= 20'd0;
+              flash_active <= 1'b0;
+              done_f       <= 1'b1;
+              done_evt     <= 1'b1;
+              st           <= S_IDLE;
             end else begin
-              cur_src <= cur_src + {19'd0, chunk};
-              cur_dst <= cur_dst + {19'd0, chunk};
+              cur_src <= flash_active ? {1'b0, cur_src[23:0] + {18'd0, chunk}}
+                                      : (cur_src + {19'd0, chunk});
+              cur_dst <= {1'b1, cur_dst[23:0] + {18'd0, chunk}};
               rem     <= rem_next;
-              chunk   <= (rem_next > 20'd32) ? 6'd32 : rem_next[5:0];
+              chunk   <= (rem_next > {14'd0, max_chunk_cur}) ? max_chunk_cur : rem_next[5:0];
               idx     <= 5'd0;
               st      <= fill_mode ? S_WR_REQ : S_RD_REQ;
             end

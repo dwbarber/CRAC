@@ -3,6 +3,7 @@
 `default_nettype none
 module boot_fsm #(
   parameter bit          EN          = 1'b1,
+  parameter bit          COPY_EN     = 1'b0,
   parameter logic [24:0] IMG_BASE    = crac_mem_pkg::MEM_FLASH_BASE,
   parameter logic [24:0] DST_BASE    = crac_mem_pkg::TRI_DEFAULT,
   parameter logic [23:0] MAX_PAYLOAD = 24'h03_C000
@@ -27,7 +28,10 @@ module boot_fsm #(
   input  wire logic        wready,
   input  wire logic [7:0]  rdata,
   input  wire logic        rvalid,
-  input  wire logic        mdone
+  input  wire logic        mdone,
+  // Post-boot FLASH_COPY grant handshake (active only when COPY_EN=1 and boot_done=1)
+  input  wire logic        fcopy_req,
+  output logic             fcopy_ack
 );
   localparam logic [31:0] CTRL_RUN  = 32'h00FF_0035;
   localparam logic [31:0] CTRL_GEOM = 32'h00FF_0435;
@@ -187,5 +191,21 @@ module boot_fsm #(
     end
   `undef BOOT_MEM
   `undef BOOT_CSR
+
+  // Post-boot FLASH_COPY ownership gate: zero logic when COPY_EN=0
+  generate if (COPY_EN) begin : g_fcopy
+    logic fcopy_gnt_q;
+    always_ff @(posedge clk or negedge rst_n)
+      if (!rst_n) fcopy_gnt_q <= 1'b0;
+      else if (boot_done && (bst == B_DONE) && (mst == M_IDLE))
+        fcopy_gnt_q <= fcopy_req;
+      else
+        fcopy_gnt_q <= 1'b0;
+    assign fcopy_ack = fcopy_gnt_q;
+  end else begin : g_nofcopy
+    assign fcopy_ack = 1'b0;
+    logic unused_fcopy;
+    assign unused_fcopy = fcopy_req;
+  end endgenerate
 endmodule
 `default_nettype wire
