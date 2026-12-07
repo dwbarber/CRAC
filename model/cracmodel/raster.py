@@ -162,9 +162,105 @@ def fetch_texels(u8, v8, passed, tex_mem, tex_base=0, tex_bpp=4, tex_cache=0,
                 span_len = 0
     return tex, npx, misses, (tags if cache_scope == "frame" else None)
 
+def screendoor_keep(h, xs, ys, csr):
+    """Per-pixel keep mask (True = draw, False = skip) for CSR_SCREENDOOR.
+
+    csr layout: [15:0] sd_mask (bit 4*(y&3) + (x&3), 1 = skip),
+                [19:16] sd_pal, [20] sd_pal_match (1 = only hdr.pal_base == sd_pal).
+    """
+    sd_mask = int(csr) & 0xFFFF
+    sd_pal = (int(csr) >> 16) & 0xF
+    sd_match = (int(csr) >> 20) & 1
+    sel = (sd_mask != 0) and ((not sd_match) or (h.pal_base == sd_pal))
+    if not sel:
+        return np.ones(np.broadcast_shapes(np.shape(xs), np.shape(ys)), dtype=bool)
+    bit_idx = ((ys & 3) << 2) | (xs & 3)
+    return ((sd_mask >> bit_idx) & 1) == 0
+
+
+def span_requests(h, vs, zbuf, screendoor=0, bb=0x10000, zb=0x20000):
+    """Return exact RTL P1 memory requests [(we, addr, req_len), ...] for one triangle.
+
+    Updates zbuf (H, W) uint8 in place when h.z_write is set, matching raster_top.sv.
+    req_len is the RTL wire value (nbytes - 1).
+    """
+    s = setup(h, vs)
+    if s is None:
+        return []
+    sd_mask = int(screendoor) & 0xFFFF
+    sd_pal = (int(screendoor) >> 16) & 0xF
+    sd_match = (int(screendoor) >> 20) & 1
+    sd_tri = (sd_mask != 0) and ((not sd_match) or (h.pal_base == sd_pal))
+
+    xs = np.arange(s["xmin"], s["xmax"] + 1, dtype=np.int64)[None, :]
+    ys = np.arange(s["ymin"], s["ymax"] + 1, dtype=np.int64)[:, None]
+    dx, dy = xs - s["xmin"], ys - s["ymin"]
+    inside = np.ones((ys.shape[0], xs.shape[1]), bool)
+    for e0, sx, sy in s["edges"]:
+        inside &= (e0 + dx * sx + dy * sy) >= 0
+    if not inside.any():
+        return []
+    zo, zgx, zgy = s["z"]
+    z16 = np.clip((zo + dx * zgx + dy * zgy) >> F, 0, 65535)
+    z8 = (z16 >> 8).astype(np.int64)
+
+    reqs = []
+    xmin, xmax = s["xmin"], s["xmax"]
+    ymin, ymax = s["ymin"], s["ymax"]
+    for ry, y in enumerate(range(ymin, ymax + 1)):
+        row_cov = inside[ry]
+        cnt = 0
+        xl = 0
+        for cx in range(xmax - xmin + 1):
+            x = xmin + cx
+            cov = bool(row_cov[cx])
+            if cov:
+                if cnt == 0:
+                    xl = x
+                cnt += 1
+            if (cov and cnt == 16) or ((not cov) and cnt != 0) or (x == xmax):
+                if cov or cnt != 0:
+                    sw = cnt
+                    row4 = (sd_mask >> ((y & 3) << 2)) & 0xF
+                    live = [
+                        (i < sw) and not (sd_tri and bool((row4 >> ((xl + i) & 3)) & 1))
+                        for i in range(16)
+                    ]
+                    sd_none = sd_tri and not any(live)
+                    if not sd_none:
+                        zrd = h.z_test or (sd_tri and h.z_write)
+                        if zrd:
+                            reqs.append((0, zb + (y << 9) + xl, sw - 1))
+                        zold = [int(zbuf[y, xl + i]) for i in range(sw)]
+                        z8n = [int(z8[ry, (xl - xmin) + i]) for i in range(sw)]
+                        passed = [
+                            live[i] and ((not h.z_test) or (z8n[i] < zold[i]))
+                            for i in range(sw)
+                        ]
+                        if any(passed):
+                            pl = next(i for i in range(sw) if passed[i])
+                            pr = max(i for i in range(sw) if passed[i])
+                            holes = any(not passed[i] for i in range(pl, pr + 1))
+                            need_cr = holes or bool((xl ^ pl) & 1) or (not bool((xl ^ pr) & 1))
+                            bx0 = (xl + pl) >> 1
+                            nb = ((xl + pr) >> 1) - bx0
+                            if need_cr:
+                                reqs.append((0, bb + (y << 8) + bx0, nb))
+                            if h.z_write:
+                                reqs.append((1, zb + (y << 9) + xl + pl, pr - pl))
+                                for i in range(pl, pr + 1):
+                                    if passed[i]:
+                                        zbuf[y, xl + i] = z8n[i]
+                            reqs.append((1, bb + (y << 8) + bx0, nb))
+                    cnt = 0
+                    if not (cov and sw == 16 and x != xmax):
+                        break
+    return reqs
+
+
 def draw(h, vs, color, zbuf, sh=None, uv_en=False, tex_mem=None, tex_base=0,
          tex_bpp=4, tex_cache=0, cache_scope="span", tex_stats=None, bayer2=False,
-         tex_jitter=False):
+         tex_jitter=False, screendoor=0):
     """Rasterize one triangle into color (H,W) uint8 and zbuf (H,W) uint8, in place.
     sh = (program bytes, length, frame number): runs the M1.8 pixel shader when h.shader."""
     s = setup(h, vs)
@@ -185,7 +281,8 @@ def draw(h, vs, color, zbuf, sh=None, uv_en=False, tex_mem=None, tex_base=0,
     ys_b, xs_b = np.broadcast_to(ys, inside.shape), np.broadcast_to(xs, inside.shape)
     sl = (slice(s["ymin"], s["ymax"] + 1), slice(s["xmin"], s["xmax"] + 1))
     zold = zbuf[sl].astype(np.int64)
-    passed = inside & ((z8 < zold) if h.z_test else True)
+    keep = screendoor_keep(h, xs_b, ys_b, screendoor)
+    passed = inside & keep & ((z8 < zold) if h.z_test else True)
     idx = shade_index(h, i8, xs_b, ys_b, bayer2=bayer2)
     if h.shader and sh is not None and sh[1] > 0:
         uv = [0, 0]
@@ -220,10 +317,11 @@ class Renderer:
     """Double-buffered frame renderer, mirroring raster_top's frame flow."""
     def __init__(self, clear_color=0, clear_z=0xFF, clear_color_en=True, clear_z_en=True, prog=b"", plen=0,
                  uv_en=False, tex_mem=None, tex_base=0, tex_bpp=4, tex_cache=0, cache_scope="span",
-                 tex_stats=None, bayer2=False, tex_jitter=False):
+                 tex_stats=None, bayer2=False, tex_jitter=False, screendoor=0):
         self.uv_en = uv_en                 # raster_top UV_EN: the U/V interpolator slot
         self.bayer2 = bayer2
         self.tex_jitter = tex_jitter
+        self.screendoor = screendoor
         self.tex_mem = tex_mem
         self.tex_base = tex_base
         self.tex_bpp = tex_bpp
@@ -255,6 +353,7 @@ class Renderer:
                     tex_mem=t_mem, tex_base=t_base, tex_bpp=self.tex_bpp,
                     tex_cache=self.tex_cache, cache_scope=self.cache_scope,
                     tex_stats=self.tex_stats, bayer2=self.bayer2, tex_jitter=self.tex_jitter,
+                    screendoor=self.screendoor,
                 )
         img = col.copy()
         self.back ^= 1

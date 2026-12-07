@@ -79,6 +79,7 @@ package crac_pkg;
   localparam logic [11:0] CSR_SHADER_LEN     = 12'h160;
   localparam logic [11:0] CSR_RASTER_OPT     = 12'h164;  // [0]=bayer2_en, [1]=tex_jitter_en
   localparam logic [11:0] CSR_DISP_OPT       = 12'h168;  // [0]=scanline_en, [1]=soft_h_en
+  localparam logic [11:0] CSR_SCREENDOOR     = 12'h16C;  // [15:0]=sd_mask (1=skip), [19:16]=sd_pal, [20]=sd_pal_match
   localparam logic [11:0] CSR_PALETTE_LO0    = 12'h180;  // 0x180-0x1BC: RGB444 low 6 bits {R1,R0,G1,G0,B1,B0}
   localparam logic [11:0] CSR_PARTNER_BASE   = 12'h200;  // 0x200-0x2FF: geometry/boot/object registers
   localparam logic [11:0] CSR_GEOM_CTRL      = 12'h200;  // [0] spin_en [1] pad_en
