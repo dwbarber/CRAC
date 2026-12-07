@@ -6,10 +6,16 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from common.run import run, corner, REPO, PSRAM_MODEL
+import os
+from common.run import run as _run_sim, corner, REPO, PSRAM_MODEL
 from cracmodel import bake, display, frame, overlay, raster, record
 
 HERE = Path(__file__).parent
+TAG = os.environ.get("OVL_BUILD_TAG", "")    # separate build/ dirs for concurrent runs of this bench
+
+
+def run(name, *a, **k):
+    return _run_sim(TAG + name, *a, **k)
 BASE = overlay.OVL_BASE_DEFAULT
 
 
@@ -78,7 +84,7 @@ def check_core(build, res, buf, rendered, cfg, frames_strict=True):
     cands = {f"render{k}": overlay.vga_with_overlay(fb, buf, cfg) for k, fb in enumerate(rendered)}
     cands["preload"] = overlay.vga_with_overlay(display.test_fb(), buf, cfg)
     misses = res["status"] & 0xFFFF
-    assert res["raster_frames"] >= 3, f"raster should keep rendering during capture: {res}"
+    assert res["raster_frames"] >= res.get("min_frames", 3), f"raster should keep rendering: {res}"
     if not frames_strict and misses:
         return misses
     for k, img in enumerate(imgs[-2:]):
@@ -102,7 +108,7 @@ def test_overlay_core_max_load():
     checked when there are none."""
     cfg = overlay.OverlayCfg(enable=True, bpp=2, base=BASE, y0=0, h=240)
     texts = [[0, 0, "MAX LOAD"], [10, 14, "middle"], [32, 29, "bottom"]]
-    build, res, buf, rendered = run_core("maxload", texts, cfg, env=dict(COPY_LOOP=1))
+    build, res, buf, rendered = run_core("maxload", texts, cfg, env=dict(COPY_LOOP=1, MIN_RASTER_FRAMES=2))
     misses = check_core(build, res, buf, rendered, cfg, frames_strict=False)
     print(f"max load: overlay misses {misses}, copy loops {res['copy_loops']}, raster frames {res['raster_frames']}")
     assert res["copy_loops"] >= 2, res

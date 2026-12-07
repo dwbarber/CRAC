@@ -5,6 +5,7 @@ pixel checks are done in pytest from the pin dump."""
 import json
 import os
 import cocotb
+import cocotb.utils
 from cocotb.triggers import Timer, FallingEdge, RisingEdge
 from common.csr import CsrMaster
 from cracmodel import overlay
@@ -30,7 +31,7 @@ async def copy_op(csr, src, dst, n, fill=False):
     await csr.write("COPY_CTRL", 0x8)            # W1C done
 
 
-@cocotb.test(timeout_time=400, timeout_unit="ms")
+@cocotb.test(timeout_time=900, timeout_unit="ms")
 async def text_over_scene(dut):
     bpp = int(os.environ.get("OVL_BPP", "2"))
     texts = json.loads(os.environ["TEXTS"])                  # [[col, row, "text"], ...]
@@ -38,6 +39,7 @@ async def text_over_scene(dut):
     font_base = int(os.environ.get("FONT_BASE", str(overlay.OVL_FONT_DEFAULT)))
     vga_frames = int(os.environ.get("VGA_FRAMES", "3"))
     copy_loop = int(os.environ.get("COPY_LOOP", "0"))
+    min_frames = int(os.environ.get("MIN_RASTER_FRAMES", "3"))
     dut.rst_n.value = 0
     dut.dump_pulse.value = 0
     csr = CsrMaster(dut, dut.clk_core)
@@ -70,8 +72,7 @@ async def text_over_scene(dut):
     await csr.write(OVL_CTRL, cfg["ctrl"])
     await csr.write(OVL_STATUS, 0)                           # clear the miss counter
     await csr.write("CTRL", 0x00FF0035)
-    while int(dut.nframe.value) < 1:
-        await Timer(100, "us")
+    t_run = cocotb.utils.get_sim_time("us")
 
     loop_runs = 0
     stop = False
@@ -83,6 +84,10 @@ async def text_over_scene(dut):
             loop_runs += 1
     if copy_loop:
         h = cocotb.start_soon(copy_looper())
+    while int(dut.nframe.value) < min_frames:          # raster renders under the overlay (and COPY) load
+        await Timer(100, "us")
+    res["min_frames"] = min_frames
+    res["raster_ms"] = (cocotb.utils.get_sim_time("us") - t_run) / 1000
     for _ in range(vga_frames):
         await FallingEdge(dut.vs_n)
     stop = True

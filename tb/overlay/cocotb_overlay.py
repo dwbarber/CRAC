@@ -18,26 +18,21 @@ def apply_cfg(dut, c):
     dut.c_ovl_h.value = int(c["h"])
 
 
-def find_def(handle, defname, depth=0):
-    """Depth-first search for a sub-scope whose module definition is `defname`."""
+def find_defs(handle, defname, depth=0):
+    """Depth-first list of sub-scopes whose module definition is `defname`."""
+    out = []
     if depth > 6:
-        return None
+        return out
     try:
         children = list(handle)
     except TypeError:
-        return None
+        return out
     for ch in children:
-        try:
-            if getattr(ch, "_def_name", None) == defname:
-                return ch
-        except Exception:
-            pass
-    for ch in children:
-        if ch._type in ("GPI_MODULE", "GPI_GENARRAY") or type(ch).__name__ in ("HierarchyObject", "HierarchyArrayObject"):
-            hit = find_def(ch, defname, depth + 1)
-            if hit is not None:
-                return hit
-    return None
+        if getattr(ch, "_def_name", None) == defname:
+            out.append(ch)
+        elif type(ch).__name__ in ("HierarchyObject", "HierarchyArrayObject"):
+            out += find_defs(ch, defname, depth + 1)
+    return out
 
 
 @cocotb.test()
@@ -92,12 +87,13 @@ async def run_frames(dut):
             apply_cfg(dut, cfg1)
         if starve and disp == int(starve.split(",")[0]):
             _, st_us, ln_us = (float(x) for x in starve.split(","))
-            mux = find_def(dut.dut, "ovl_port_mux")
-            assert mux is not None, "no ovl_port_mux instance under display_top"
+            # spec 8 #17: hold the overlay FIFO wr_en low (the async_fifo that is not the main u_fifo)
+            fifos = [f for f in find_defs(dut.dut, "async_fifo") if f._name != "u_fifo"]
+            assert len(fifos) == 1, f"overlay async_fifo not found: {[f._path for f in fifos]}"
             await Timer(st_us, "us")
-            mux.ovl_want.value = Force(0)
+            fifos[0].wr_en.value = Force(0)
             await Timer(ln_us, "us")
-            mux.ovl_want.value = Release()
+            fifos[0].wr_en.value = Release()
     t1 = [int(getattr(dut, n).value) for n in names]
     await Timer(1, "us")
     tot, scan, gpu, ovl = (b - a for a, b in zip(t0, t1))
