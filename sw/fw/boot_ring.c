@@ -4,7 +4,7 @@
 #include "crac_regs.h"
 
 #define DONE_SENTINEL  (*(volatile uint32_t *)0x10000FF8u)
-#define RB_PSRAM_ADDR  0x01038000u
+#define RB_PSRAM_ADDR  0x0103F000u
 #define FENCE_MAGIC    0xC0C0F00Du
 
 /* Helper to pack one screen-space vertex word pair: {y_s11_4, x_s11_4} and {i8, z8} */

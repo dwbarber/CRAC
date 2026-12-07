@@ -22,7 +22,7 @@ from cracmodel.csr import CSR
 
 # Screen dimensions and default PSRAM ring-buffer placement (additive region)
 W, H = 320, 240
-DEFAULT_RB_BASE = 0x1038000
+DEFAULT_RB_BASE = 0x103F000
 DEFAULT_RB_LOG2 = 12  # 4 KiB ring buffer
 
 # CTRL value: run=1 (bit 0), scene_owner=1 (bit 1), clear_color_en=1 (bit 4), clear_color=0 ([15:12]), clear_z_en=0, z_clear=0xFF ([23:16])
