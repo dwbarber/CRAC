@@ -11,7 +11,8 @@ module crac_core #(
   parameter int PAL_RGB_BITS = 6,           // 6 (RGB222) or 12 (RGB444)
   parameter bit SCREENDOOR_EN = 1'b0,
   parameter bit PERF_EN       = 1'b0,
-  parameter bit TEX_CACHE_EN  = 1'b0
+  parameter bit TEX_CACHE_EN  = 1'b0,
+  parameter bit PSRAM_BUS2_EN = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -66,6 +67,11 @@ module crac_core #(
   output logic [3:0]       qspi_sd_o,
   output logic [3:0]       qspi_sd_oe,
   input  wire logic [3:0]  qspi_sd_i,
+  output logic             qspi1_sck,
+  output logic             qspi1_cs_n,
+  output logic [3:0]       qspi1_sd_o,
+  output logic [3:0]       qspi1_sd_oe,
+  input  wire logic [3:0]  qspi1_sd_i,
   output logic             vga_hs_n,
   output logic             vga_vs_n,
   output logic             vga_de,
@@ -195,19 +201,25 @@ module crac_core #(
   logic             flash_quad;
   assign flash_quad = flash_sr2[1] && !feed_cfg[0];
 
-  logic [NP-1:0]    m_port_busy;
-  psram_ctrl #(.NP(NP), .F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US)) u_mem (
+  logic [NP-1:0]    m_port_busy, m_rvalid_b1;
+  logic [7:0]       m_rdata1, m_p2_rdata, m_p3_rdata, m_p4_rdata;
+  psram_ctrl #(.NP(NP), .F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .PSRAM_BUS2_EN(PSRAM_BUS2_EN)) u_mem (
     .clk(clk_core), .rst_n(rst_core_n), .sck_div, .sample_dly, .cs_gap, .burst_cap, .flash_quad, .cap_eff,
     .req_valid(m_valid), .req_ready(m_ready), .req_we(m_we), .req_addr(m_addr), .req_len(m_len),
-    .wdata(m_wdata), .wready(m_wready), .rdata(m_rdata), .rvalid(m_rvalid), .done(m_done),
+    .wdata(m_wdata), .wready(m_wready), .rdata(m_rdata), .rdata1(m_rdata1),
+    .rvalid(m_rvalid), .rvalid_bus1(m_rvalid_b1), .done(m_done),
     .raw_go, .raw_cs(raw_op[28:27]), .raw_cmd(raw_op[7:0]), .raw_cmd_q(raw_op[17]),
     .raw_addr_en(raw_op[18]), .raw_addr_q(raw_op[19]), .raw_mode_en(raw_op[20]), .raw_data_q(raw_op[21]),
     .raw_we(raw_op[22]), .raw_addr(raw_addr[23:0]), .raw_mode(raw_addr[31:24]), .raw_dummy(raw_op[26:23]),
     .raw_nbytes(raw_op[31:29]), .raw_tx, .raw_rx, .raw_busy,
     .mem_ready, .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
     .sck(qspi_sck), .cs_n(qspi_cs_n), .sd_o(qspi_sd_o), .sd_oe(qspi_sd_oe), .sd_i(qspi_sd_i),
+    .sck1(qspi1_sck), .cs1_n(qspi1_cs_n), .sd1_o(qspi1_sd_o), .sd1_oe(qspi1_sd_oe), .sd1_i(qspi1_sd_i),
     .dbg_port_busy(m_port_busy));
-  assign mem_rdata = m_rdata;
+  assign m_p2_rdata = (PSRAM_BUS2_EN && m_rvalid_b1[2]) ? m_rdata1 : m_rdata;
+  assign m_p3_rdata = (PSRAM_BUS2_EN && m_rvalid_b1[3]) ? m_rdata1 : m_rdata;
+  assign m_p4_rdata = (PSRAM_BUS2_EN && m_rvalid_b1[4]) ? m_rdata1 : m_rdata;
+  assign mem_rdata  = m_p4_rdata;
 
   // Front/back framebuffer swap at vsync
   logic front, swap_pending, frame_done, swap_ack, front_next;
@@ -272,7 +284,7 @@ module crac_core #(
     .pause(ctrl[6] || btn_pause), .step(ctrl[7] || btn_step), .next_anim(ctrl[8] || btn_next), .restart(ctrl[9]),
     .rf_free(4'd8 - rf_count), .push(f_push), .push_data(f_push_data),
     .req_valid(f_req_valid), .req_ready(f_req_ready), .req_addr(f_req_addr), .req_len(f_req_len),
-    .rdata(m_rdata), .rvalid(f_rvalid), .done(f_done));
+    .rdata(m_p2_rdata), .rvalid(f_rvalid), .done(f_done));
 
   // Object table, walker, and geometry engine
   logic        g_req_valid, g_req_ready, g_rvalid, g_done, g_obj_done;
@@ -306,7 +318,7 @@ module crac_core #(
       .rf_empty, .rf_full(rfifo_full), .raster_busy, .raster_at_hdr,
       .push(w_push), .push_data(w_push_data),
       .req_valid(w_req_valid), .req_ready(w_req_ready), .req_addr(w_req_addr), .req_len(w_req_len),
-      .rdata(m_rdata), .rvalid(w_rvalid), .done(w_done)
+      .rdata(m_p2_rdata), .rvalid(w_rvalid), .done(w_done)
     );
     geom_engine u_geom (.clk(clk_core), .rst_n(rst_core_n), .en(run && !ctrl[1] && geom_sel && !walker_owns),
       .busy(geom_busy),
@@ -320,7 +332,7 @@ module crac_core #(
       .reg_wr(g_reg_wr), .reg_idx(x_addr[5:2]), .reg_wdata(x_wdata), .reg_rdata(g_reg_rdata),
       .pad_btn, .pad_present, .rf_full(rfifo_full), .push(g_push), .push_data(g_push_data),
       .req_valid(g_req_valid), .req_ready(g_req_ready), .req_addr(g_req_addr), .req_len(g_req_len),
-      .rdata(m_rdata), .rvalid(g_rvalid), .done(g_done));
+      .rdata(m_p2_rdata), .rvalid(g_rvalid), .done(g_done));
   end else begin : g_nogeom
     assign geom_busy = 1'b0; assign walker_busy = 1'b0; assign w_geom_owns_p2 = 1'b0;
     assign g_push = 1'b0; assign g_push_data = '0; assign g_reg_rdata = '0;
@@ -390,7 +402,7 @@ module crac_core #(
     .wr(p3_wr), .wr_addr(p3_addr), .wr_data(p3_wdata), .wr_ack(p3_wr_ack), .flush(p3_flush),
     .rd(p3_rd), .rd_addr(p3_addr), .rd_ack(p3_rd_ack), .rd_data(p3_rd_data), .busy(p3_busy),
     .req_valid(m_valid[3]), .req_ready(m_ready[3]), .req_we(m_we[3]), .req_addr(m_addr[3*25 +: 25]),
-    .req_len(m_len[3*8 +: 8]), .wdata(m_wdata[3*8 +: 8]), .wready(m_wready[3]), .rdata(m_rdata),
+    .req_len(m_len[3*8 +: 8]), .wdata(m_wdata[3*8 +: 8]), .wready(m_wready[3]), .rdata(m_p3_rdata),
     .rvalid(m_rvalid[3]), .done(m_done[3]));
 
   // P4 mux: 4bpp texel cache (when active) or external spare port
@@ -403,7 +415,7 @@ module crac_core #(
       .req_valid(tex_req_v), .tex_base(obj_tex_base), .req_u(tex_u), .req_v(tex_v),
       .resp_valid(tex_resp_v), .texel_data(tex_data), .busy(tex_busy),
       .m_req_valid(t_m_valid), .m_req_ready(t_m_ready), .m_req_addr(t_m_addr), .m_req_len(t_m_len),
-      .m_rvalid(t_m_rvalid), .m_rdata(m_rdata), .m_done(t_m_done)
+      .m_rvalid(t_m_rvalid), .m_rdata(m_p4_rdata), .m_done(t_m_done)
     );
   end else begin : g_notex
     assign tex_resp_v = 1'b0; assign tex_data = 4'd0; assign tex_busy = 1'b0;
@@ -466,6 +478,6 @@ module crac_core #(
 
   logic unused;
   assign unused = ^{m_wready[0], m_wready[2], ctrl[31:24], ctrl[11], feed_cfg[31:1], raw_op[16:8],
-                    g_obj_done, obj_az, obj_sp_az, obj_shader_sel, tex_busy};
+                    g_obj_done, obj_az, obj_sp_az, obj_shader_sel, tex_busy, m_rvalid_b1[1:0], m_rdata1};
 endmodule
 `default_nettype wire
