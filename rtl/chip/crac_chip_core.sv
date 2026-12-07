@@ -5,7 +5,8 @@ module crac_chip_core #(
   parameter int T_PU_US    = 160,
   parameter bit STAGE_B_EN = 1'b1,
   parameter int PAD_HALF   = F_CORE_MHZ * 3,
-  parameter int PAD_POLL   = F_CORE_MHZ * 1000
+  parameter int PAD_POLL   = F_CORE_MHZ * 1000,
+  parameter bit SCREENDOOR_EN = 1'b0
 ) (
   input  wire logic       clk_core,
   input  wire logic       rst_n,
@@ -49,7 +50,7 @@ module crac_chip_core #(
   logic [31:0] ext_wdata;
   logic [71:0] ids;
   crac_top #(.F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .STAGE_B_EN(STAGE_B_EN),
-             .PAD_HALF(PAD_HALF), .PAD_POLL(PAD_POLL)) u_top (
+             .PAD_HALF(PAD_HALF), .PAD_POLL(PAD_POLL), .SCREENDOOR_EN(SCREENDOOR_EN)) u_top (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .host_req(h_req), .host_gnt(h_gnt), .host_we(h_we), .host_addr(h_addr), .host_wdata(h_wdata),
     .host_rvalid(h_rvalid), .host_rdata(h_rdata), .irq,

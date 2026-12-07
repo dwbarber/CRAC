@@ -1,7 +1,9 @@
 // crac_csr.sv: OBI-subset CSR register file (0x000-0x1FC local, 0x200-0x3FF external window).
 // Stalls gnt while a port-3 write/read, RASTER_PUSH, or external access is pending.
 `default_nettype none
-module crac_csr (
+module crac_csr #(
+  parameter bit SCREENDOOR_EN = 1'b0
+) (
   input  wire logic        clk,
   input  wire logic        rst_n,
   input  wire logic        req,
@@ -28,6 +30,7 @@ module crac_csr (
   output logic [5:0]       pal_lo_wr_data,
   output logic [1:0]       raster_opt,
   output logic [1:0]       disp_opt,
+  output logic [20:0]      screendoor,
   output logic             push_valid,
   output logic [31:0]      push_data,
   input  wire logic        push_ready,
@@ -111,6 +114,7 @@ module crac_csr (
       crac_pkg::CSR_SHADER_LEN:     rmux = {26'd0, shader_len};
       crac_pkg::CSR_RASTER_OPT:     rmux = {30'd0, raster_opt};
       crac_pkg::CSR_DISP_OPT:       rmux = {30'd0, disp_opt};
+      crac_pkg::CSR_SCREENDOOR:     rmux = SCREENDOOR_EN ? {11'd0, screendoor} : 32'h0;
       default:
         if (addr >= crac_pkg::CSR_PALETTE0 && addr < crac_pkg::CSR_PALETTE0 + 12'h040)
           rmux = 32'h0;
@@ -212,5 +216,14 @@ module crac_csr (
         end
       end
     end
+  generate if (SCREENDOOR_EN) begin : g_sd
+    logic [20:0] sd_q;
+    always_ff @(posedge clk or negedge rst_n)
+      if (!rst_n) sd_q <= 21'd0;
+      else if (gnt && we && (addr == crac_pkg::CSR_SCREENDOOR)) sd_q <= wdata[20:0];
+    assign screendoor = sd_q;
+  end else begin : g_nosd
+    assign screendoor = 21'd0;
+  end endgenerate
 endmodule
 `default_nettype wire
