@@ -2,14 +2,16 @@
 """crac_bvh.py: BVH2 builder, quantizer and reference traversal for the planned ray-tracing unit.
 
 The hardware node is 32 bytes and holds two children (2 x 6 x 16-bit box + 2 x 32-bit reference),
-so one fetch tests both child boxes. The bit layout and fixed-point scale are not decided yet,
-so this tool stops one step short of a binary format:
+so one fetch tests both child boxes. The final bit layout and fixed-point scale are not decided
+yet, so the byte layout is a swappable table (Layout): serialize() / deserialize() take one, and
+PROVISIONAL is only a placeholder until the RT unit's format is fixed.
 
   build(verts, tris)            binned SAH top-down build -> Bvh (flat, depth-first)
   fit_grid(verts) / quantize()  conservative integer boxes on a 2^bits grid
   intersect / trace             float reference traversal (closest hit, nearer child first)
   intersect_brute               all-triangle reference
   validate                      structural and containment checks (float and quantized)
+  serialize / deserialize       nodes + triangles -> bytes through a Layout table
 
 Node layout: Bvh.nodes[i] = (Child, Child), pre-order depth-first, root = node 0. The root is
 always an inner node with two children. Each Child is one of
@@ -333,6 +335,86 @@ def intersect_brute(verts, tris, orig, dir, tmax=INF):
     return float(t[k]), k, float(u[k]), float(v[k])
 
 
+# ---------------------------------------------------------------- byte layout (swappable)
+class Layout(NamedTuple):
+    """node_size / tri_size: record sizes in bytes (zero padded). node_fields / tri_fields:
+    (name, byte offset, struct code), little-endian. ref(child) -> int and unref(int) -> (node, first,
+    count) encode a child reference. Node field names: c{0,1}_lo, c{0,1}_hi (3 grid ints each),
+    c{0,1}_ref. Triangle field names: v0, v1, v2 (3 grid ints each), id."""
+    node_size: int
+    node_fields: tuple
+    tri_size: int
+    tri_fields: tuple
+    ref: object
+    unref: object
+
+def _ref_provisional(c):
+    """bit 31 = inner (node index in 30:0); else count in 31:24 (0 = empty), first in 23:0."""
+    if c.node:
+        return (1 << 31) | c.node
+    assert c.count < 128 and c.first < (1 << 24)
+    return (c.count << 24) | c.first
+
+def _unref_provisional(r):
+    return (r & 0x7FFFFFFF, 0, 0) if r >> 31 else (0, r & 0xFFFFFF, r >> 24)
+
+PROVISIONAL = Layout(
+    node_size=32,
+    node_fields=(("c0_lo", 0, "<3H"), ("c0_hi", 6, "<3H"), ("c1_lo", 12, "<3H"), ("c1_hi", 18, "<3H"),
+                 ("c0_ref", 24, "<I"), ("c1_ref", 28, "<I")),
+    tri_size=20,
+    tri_fields=(("v0", 0, "<3H"), ("v1", 6, "<3H"), ("v2", 12, "<3H"), ("id", 18, "<H")),
+    ref=_ref_provisional, unref=_unref_provisional)
+
+def _pack(size, fields, vals):
+    import struct
+    out = bytearray(size)
+    for name, off, code in fields:
+        v = vals[name]
+        struct.pack_into(code, out, off, *(v if isinstance(v, (tuple, list)) else (v,)))
+    return bytes(out)
+
+def _unpack(data, fields):
+    import struct
+    out = {}
+    for name, off, code in fields:
+        v = struct.unpack_from(code, data, off)
+        out[name] = v if len(v) > 1 else v[0]
+    return out
+
+def serialize(bvh, quant, verts, tris, layout=PROVISIONAL):
+    """(node bytes, triangle bytes). Triangles are written in tri_order with grid-rounded vertices
+    (nearest, clamped) and their original id; leaf ranges index this triangle array."""
+    top = (1 << quant.bits) - 1
+    nodes = bytearray()
+    for i, n in enumerate(bvh.nodes):
+        vals = {}
+        for s, c in enumerate(n):
+            vals[f"c{s}_lo"] = tuple(int(x) for x in quant.lo[i, s])
+            vals[f"c{s}_hi"] = tuple(int(x) for x in quant.hi[i, s])
+            vals[f"c{s}_ref"] = layout.ref(c)
+        nodes += _pack(layout.node_size, layout.node_fields, vals)
+    verts = np.asarray(verts, float).reshape(-1, 3)
+    tris = np.asarray(tris, np.int64).reshape(-1, 3)
+    q = np.clip(np.rint(to_grid(verts, quant.origin, quant.scale)), 0, top).astype(np.int64)
+    out = bytearray()
+    for tid in bvh.tri_order.tolist():
+        vals = {f"v{k}": tuple(int(x) for x in q[tris[tid, k]]) for k in range(3)}
+        vals["id"] = tid
+        out += _pack(layout.tri_size, layout.tri_fields, vals)
+    return bytes(nodes), bytes(out)
+
+def deserialize(node_bytes, tri_bytes, layout=PROVISIONAL):
+    """-> (nodes: list of ((lo, hi, node, first, count), ...) per child, triangles: list of dicts)."""
+    nodes = []
+    for off in range(0, len(node_bytes), layout.node_size):
+        f = _unpack(node_bytes[off:off + layout.node_size], layout.node_fields)
+        nodes.append(tuple((f[f"c{s}_lo"], f[f"c{s}_hi"]) + layout.unref(f[f"c{s}_ref"]) for s in range(2)))
+    tris = [_unpack(tri_bytes[off:off + layout.tri_size], layout.tri_fields)
+            for off in range(0, len(tri_bytes), layout.tri_size)]
+    return nodes, tris
+
+
 def read_obj(path):
     """v and f lines only; polygons become triangle fans; negative indices are relative."""
     verts, tris = [], []
@@ -370,6 +452,7 @@ def main(argv=None):
     ap.add_argument("--bins", type=int, default=16)
     ap.add_argument("--stats", action="store_true", help="trace a grid of primary rays from +z")
     ap.add_argument("--res", type=int, default=64, help="ray grid size for --stats")
+    ap.add_argument("-o", "--out", help="write PREFIX.nodes / PREFIX.tris (provisional layout)")
     a = ap.parse_args(argv)
     try:
         verts, tris = read_obj(a.mesh)
@@ -377,7 +460,12 @@ def main(argv=None):
         print(f"crac_bvh: {a.mesh}: {e}", file=sys.stderr)
         return 1
     bvh = build(verts, tris, a.max_leaf, a.bins)
-    d = validate(bvh, verts, tris, quantize(bvh, *fit_grid(verts)), a.max_leaf, max_depth=1 << 30)
+    quant = quantize(bvh, *fit_grid(verts))
+    d = validate(bvh, verts, tris, quant, a.max_leaf, max_depth=1 << 30)
+    if a.out:
+        nb, tb = serialize(bvh, quant, verts, tris)
+        open(a.out + ".nodes", "wb").write(nb)
+        open(a.out + ".tris", "wb").write(tb)
     hist = Counter(c.count for n in bvh.nodes for c in n if c.count)
     print(f"{a.mesh}: {len(verts)} verts, {len(tris)} tris")
     print(f"nodes {len(bvh.nodes)} ({len(bvh.nodes) * 32} B at 32 B/node), depth {d}, "

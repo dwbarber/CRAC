@@ -213,3 +213,43 @@ def test_cli(tmp_path, capsys):
     assert f"{len(t)} tris" in out and "nodes" in out and "SAH cost" in out
     assert "leaf sizes: " in out and "64 primary rays" in out
     assert crac_bvh.main([str(tmp_path / "missing.obj")]) == 1
+
+
+@pytest.mark.parametrize("name", ["soup", "sphere", "single", "degenerate"])
+def test_serialize_roundtrip(name):
+    v, t = MESHES[name]
+    b = BUILT[name]
+    q = crac_bvh.quantize(b, *crac_bvh.fit_grid(v))
+    nb, tb = crac_bvh.serialize(b, q, v, t)
+    L = crac_bvh.PROVISIONAL
+    assert len(nb) == L.node_size * len(b.nodes) and len(tb) == L.tri_size * len(t)
+    nodes, tris = crac_bvh.deserialize(nb, tb)
+    for i, n in enumerate(b.nodes):
+        for s, c in enumerate(n):
+            lo, hi, node, first, count = nodes[i][s]
+            assert (node, first if count else 0, count) == (c.node, c.first if c.count else 0, c.count)
+            assert lo == tuple(q.lo[i, s]) and hi == tuple(q.hi[i, s])
+    assert [r["id"] for r in tris] == b.tri_order.tolist()
+    top = (1 << q.bits) - 1
+    g = np.clip(np.rint(crac_bvh.to_grid(v, q.origin, q.scale)), 0, top)
+    for r in tris:
+        assert all(r[f"v{k}"] == tuple(g[t[r["id"], k]]) for k in range(3))
+
+
+def test_custom_layout():
+    """A different table (48 B nodes, refs swapped, 16 B triangles without ids) is honored."""
+    L = crac_bvh.Layout(
+        node_size=48,
+        node_fields=(("c1_ref", 0, "<I"), ("c0_ref", 4, "<I"), ("c0_lo", 8, "<3H"), ("c0_hi", 14, "<3H"),
+                     ("c1_lo", 20, "<3H"), ("c1_hi", 26, "<3H")),
+        tri_size=18, tri_fields=(("v0", 0, "<3H"), ("v1", 6, "<3H"), ("v2", 12, "<3H")),
+        ref=lambda c: c.node * 2 + 1 if c.node else (c.first << 8 | c.count) << 1,
+        unref=lambda r: (r >> 1, 0, 0) if r & 1 else (0, r >> 9, (r >> 1) & 0xFF))
+    v, t = MESHES["soup"]
+    b = BUILT["soup"]
+    q = crac_bvh.quantize(b, *crac_bvh.fit_grid(v))
+    nb, tb = crac_bvh.serialize(b, q, v, t, L)
+    assert len(nb) == 48 * len(b.nodes) and len(tb) == 18 * len(t)
+    nodes, _ = crac_bvh.deserialize(nb, tb, L)
+    assert [tuple(x[2:] for x in n) for n in nodes] == \
+        [tuple((c.node, c.first if c.count else 0, c.count) for c in n) for n in b.nodes]
