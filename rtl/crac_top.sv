@@ -12,7 +12,8 @@ module crac_top #(
   parameter int PAD_POLL   = F_CORE_MHZ * 1000,
   parameter int PAL_RGB_BITS = 6,
   parameter bit SCREENDOOR_EN = 1'b0,
-  parameter bit PERF_EN       = 1'b0
+  parameter bit PERF_EN       = 1'b0,
+  parameter bit TEX_CACHE_EN  = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -94,7 +95,8 @@ module crac_top #(
   // Core GPU
   crac_core #(.F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .ASSERT_NO_UNDERRUN(ASSERT_NO_UNDERRUN),
               .SHADER_EN(SHADER_EN), .GEOM_EN(GEOM_EN), .STAGE_B_EN(STAGE_B_EN),
-              .PAL_RGB_BITS(PAL_RGB_BITS), .SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN)) u_core (
+              .PAL_RGB_BITS(PAL_RGB_BITS), .SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN),
+              .TEX_CACHE_EN(TEX_CACHE_EN)) u_core (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .csr_req(c_req), .csr_gnt(c_gnt), .csr_we(c_we), .csr_addr(c_addr), .csr_wdata(c_wdata),
     .csr_rvalid(c_rvalid), .csr_rdata(c_rdata), .irq,
