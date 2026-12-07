@@ -20,7 +20,8 @@ module crac_core #(
   parameter bit TENSOR_EN     = 1'b0,
   parameter bit RT_EN         = 1'b0,
   parameter bit SHADER_MT_EN  = 1'b0,
-  parameter bit MIPMAP_EN     = 1'b0
+  parameter bit MIPMAP_EN     = 1'b0,
+  parameter bit RT_FRAME_EN   = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -601,7 +602,7 @@ module crac_core #(
   logic [24:0] rt_m_addr;
   logic [7:0]  rt_m_len, rt_m_wdata;
   generate if (RT_EN) begin : g_rt
-    rt_unit u_rt (
+    rt_unit #(.RT_FRAME_EN(RT_FRAME_EN)) u_rt (
       .clk(clk_core), .rst_n(rst_core_n),
       .csr_wr(x_req && x_we && x_rt), .csr_addr(x_addr), .csr_wdata(x_wdata), .csr_rdata(rt_rdata),
       .busy(rt_busy), .done_evt(rt_done_evt),
