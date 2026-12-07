@@ -93,7 +93,7 @@ TEST_SYSTEM := tb/core tb/fpga_full tb/rt_frame
 TEST_CHIP   := tb/chip tb/vsim
 PYTEST      := $(PY) -m pytest -q -p no:warnings -rfE
 
-.PHONY: test-fast test-mem test-pixel test-system test-chip test-gl test-mipmap test-rt-frame rt-frame-png test-overlay
+.PHONY: test-fast test-mem test-pixel test-system test-chip test-gl test-mipmap test-rt-frame rt-frame-png test-overlay test-extra
 test-fast:   ; $(PYTEST) $(TEST_FAST)
 test-mem:    ; $(PYTEST) $(TEST_MEM)
 test-pixel:  ; $(PYTEST) $(TEST_PIXEL)
@@ -102,6 +102,8 @@ test-chip:   ; $(PYTEST) $(TEST_CHIP)
 test-mipmap: ; $(PYTEST) tb/mipmap
 test-rt-frame: ; $(PYTEST) tb/rt_frame
 test-overlay: ; $(PYTEST) tb/overlay_csr tb/overlay
+# Extra unit-level coverage for 08 and 11..16 (client_mux, cmd_proc, copy, compute, MT, tensor, RT, mipmap)
+test-extra:  ; $(PYTEST) tb/client_mux tb/cmdproc/test_cmdproc_extra.py tb/copy/test_copy_extra.py tb/compute/test_compute_extra.py tb/shader_mt/test_shader_mt_extra.py tb/tensor/test_tensor_extra.py tb/rt/test_rt_extra.py tb/mipmap/test_mipmap_extra.py
 # Golden-model RT demo frame (raygen -> shadow -> shade kernel), 320x240 RGB preview PNG
 RT_FRAME_PNG ?= build/rt_frame/model.png
 rt-frame-png: ; $(PY) scripts/rt_frame.py --out $(RT_FRAME_PNG)
