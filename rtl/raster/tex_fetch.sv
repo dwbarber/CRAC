@@ -1,10 +1,15 @@
-// tex_fetch.sv: 4bpp texture reader on arbiter port P4 with a 1-byte last-read cache.
-// Reads byte tex_base + {v, u[7:1]} (even u = low nibble) and invalidates on frame_clear.
+// tex_fetch.sv: 4bpp texture reader on arbiter port P4.
+// Default (TEX_CACHE_EN=0 or tiled_en=0): 1-byte last-read linear cache (tex_base + {v, u[7:1]}).
+// With TEX_CACHE_EN=1 and tiled_en=1 (RASTER_OPT[2]): 4-entry direct-mapped 4x4 tiled block cache
+// (8 B/tile, 2D-XOR slot index u[3:2]^v[3:2], auto-invalidated on frame_clear or tex_base change).
 `default_nettype none
-module tex_fetch (
+module tex_fetch #(
+  parameter bit TEX_CACHE_EN = 1'b0
+) (
   input  wire logic        clk,
   input  wire logic        rst_n,
   input  wire logic        frame_clear,
+  input  wire logic        tiled_en,
   // lookup from raster_top
   input  wire logic        req_valid,
   input  wire logic [24:0] tex_base,
@@ -31,48 +36,160 @@ module tex_fetch (
   logic [24:0] lookup_addr;
   assign lookup_addr = crac_mem_pkg::tex_addr(tex_base, req_u, req_v);
   assign m_req_addr  = q_addr;
-  assign m_req_len   = 8'd0;              // 1 byte
   assign busy        = (st != T_IDLE) || m_req_valid;
 
-  always_ff @(posedge clk or negedge rst_n)
-    if (!rst_n) begin
-      st <= T_IDLE; c_valid <= 1'b0; c_addr <= '0; c_data <= '0;
-      q_odd <= 1'b0; q_addr <= '0; resp_valid <= 1'b0; texel_data <= '0; m_req_valid <= 1'b0;
-    end else begin
-      resp_valid <= 1'b0;
-      if (frame_clear) c_valid <= 1'b0;
+  generate if (TEX_CACHE_EN) begin : g_tc
+    logic [3:0]  tc_valid;
+    logic [9:0]  tc_tag  [0:3];
+    logic [63:0] tc_data [0:3];
+    logic [9:0]  tc_base_hi;
 
-      case (st)
-        T_IDLE: if (req_valid) begin
-          q_odd  <= req_u[0];
-          q_addr <= lookup_addr;
-          if (!frame_clear && c_valid && (c_addr == lookup_addr)) begin
-            resp_valid <= 1'b1;
-            texel_data <= req_u[0] ? c_data[7:4] : c_data[3:0];
-          end else begin
-            m_req_valid <= 1'b1;
-            st          <= T_REQ;
-          end
+    logic        q_tiled;
+    logic [1:0]  q_slot;
+    logic [9:0]  q_tag;
+    logic [2:0]  q_in_byte, fill_cnt;
+
+    logic [1:0]  req_slot;
+    logic [9:0]  req_tag;
+    logic [3:0]  req_nib;
+    logic [24:0] tile_addr;
+    logic        base_match, tc_hit;
+    logic [7:0]  done_byte;
+
+    assign req_slot   = req_u[3:2] ^ req_v[3:2];
+    assign req_tag    = {req_v[7:2], req_u[7:4]};
+    assign req_nib    = {req_v[1:0], req_u[1:0]};
+    assign tile_addr  = tex_base + {10'd0, req_v[7:2], req_u[7:2], 3'b000};
+    assign base_match = (tex_base[24:15] == tc_base_hi);
+    assign tc_hit     = !frame_clear && base_match && tc_valid[req_slot] && (tc_tag[req_slot] == req_tag);
+    assign m_req_len  = q_tiled ? 8'd7 : 8'd0;
+    assign done_byte  = (m_rvalid && (fill_cnt == q_in_byte)) ? m_rdata : tc_data[q_slot][q_in_byte * 8 +: 8];
+
+    always_ff @(posedge clk or negedge rst_n)
+      if (!rst_n) begin
+        st <= T_IDLE; c_valid <= 1'b0; c_addr <= '0; c_data <= '0;
+        q_odd <= 1'b0; q_addr <= '0; resp_valid <= 1'b0; texel_data <= '0; m_req_valid <= 1'b0;
+        tc_valid <= 4'd0; tc_base_hi <= 10'd0;
+        for (int i = 0; i < 4; i++) begin tc_tag[i] <= 10'd0; tc_data[i] <= 64'd0; end
+        q_tiled <= 1'b0; q_slot <= 2'd0; q_tag <= 10'd0; q_in_byte <= 3'd0; fill_cnt <= 3'd0;
+      end else begin
+        resp_valid <= 1'b0;
+        if (frame_clear) begin
+          c_valid  <= 1'b0;
+          tc_valid <= 4'd0;
         end
-        T_REQ: if (m_req_ready) begin
-          m_req_valid <= 1'b0;
-          st          <= T_DATA;
-        end
-        T_DATA: begin
-          if (m_rvalid) begin
-            c_data  <= m_rdata;
-            c_addr  <= q_addr;
-            c_valid <= 1'b1;
+
+        case (st)
+          T_IDLE: if (req_valid) begin
+            q_odd <= req_u[0];
+            if (tiled_en) begin
+              if (tc_hit) begin
+                resp_valid <= 1'b1;
+                texel_data <= tc_data[req_slot][req_nib * 4 +: 4];
+              end else begin
+                if (!base_match) begin
+                  tc_valid   <= 4'd0;
+                  tc_base_hi <= tex_base[24:15];
+                end
+                q_tiled     <= 1'b1;
+                q_addr      <= tile_addr;
+                q_slot      <= req_slot;
+                q_tag       <= req_tag;
+                q_in_byte   <= {req_v[1:0], req_u[1]};
+                fill_cnt    <= 3'd0;
+                m_req_valid <= 1'b1;
+                st          <= T_REQ;
+              end
+            end else begin
+              q_tiled <= 1'b0;
+              q_addr  <= lookup_addr;
+              if (!frame_clear && c_valid && (c_addr == lookup_addr)) begin
+                resp_valid <= 1'b1;
+                texel_data <= req_u[0] ? c_data[7:4] : c_data[3:0];
+              end else begin
+                m_req_valid <= 1'b1;
+                st          <= T_REQ;
+              end
+            end
           end
-          if (m_done) begin
-            resp_valid <= 1'b1;
-            texel_data <= q_odd ? (m_rvalid ? m_rdata[7:4] : c_data[7:4])
-                                : (m_rvalid ? m_rdata[3:0] : c_data[3:0]);
-            st <= T_IDLE;
+          T_REQ: if (m_req_ready) begin
+            m_req_valid <= 1'b0;
+            st          <= T_DATA;
           end
-        end
-        default: st <= T_IDLE;
-      endcase
-    end
+          T_DATA: begin
+            if (q_tiled) begin
+              if (m_rvalid) begin
+                tc_data[q_slot][fill_cnt * 8 +: 8] <= m_rdata;
+                fill_cnt <= fill_cnt + 3'd1;
+              end
+              if (m_done) begin
+                tc_valid[q_slot] <= 1'b1;
+                tc_tag[q_slot]   <= q_tag;
+                resp_valid       <= 1'b1;
+                texel_data       <= q_odd ? done_byte[7:4] : done_byte[3:0];
+                st               <= T_IDLE;
+              end
+            end else begin
+              if (m_rvalid) begin
+                c_data  <= m_rdata;
+                c_addr  <= q_addr;
+                c_valid <= 1'b1;
+              end
+              if (m_done) begin
+                resp_valid <= 1'b1;
+                texel_data <= q_odd ? (m_rvalid ? m_rdata[7:4] : c_data[7:4])
+                                    : (m_rvalid ? m_rdata[3:0] : c_data[3:0]);
+                st <= T_IDLE;
+              end
+            end
+          end
+          default: st <= T_IDLE;
+        endcase
+      end
+  end else begin : g_notc
+    assign m_req_len = 8'd0;
+    always_ff @(posedge clk or negedge rst_n)
+      if (!rst_n) begin
+        st <= T_IDLE; c_valid <= 1'b0; c_addr <= '0; c_data <= '0;
+        q_odd <= 1'b0; q_addr <= '0; resp_valid <= 1'b0; texel_data <= '0; m_req_valid <= 1'b0;
+      end else begin
+        resp_valid <= 1'b0;
+        if (frame_clear) c_valid <= 1'b0;
+
+        case (st)
+          T_IDLE: if (req_valid) begin
+            q_odd  <= req_u[0];
+            q_addr <= lookup_addr;
+            if (!frame_clear && c_valid && (c_addr == lookup_addr)) begin
+              resp_valid <= 1'b1;
+              texel_data <= req_u[0] ? c_data[7:4] : c_data[3:0];
+            end else begin
+              m_req_valid <= 1'b1;
+              st          <= T_REQ;
+            end
+          end
+          T_REQ: if (m_req_ready) begin
+            m_req_valid <= 1'b0;
+            st          <= T_DATA;
+          end
+          T_DATA: begin
+            if (m_rvalid) begin
+              c_data  <= m_rdata;
+              c_addr  <= q_addr;
+              c_valid <= 1'b1;
+            end
+            if (m_done) begin
+              resp_valid <= 1'b1;
+              texel_data <= q_odd ? (m_rvalid ? m_rdata[7:4] : c_data[7:4])
+                                  : (m_rvalid ? m_rdata[3:0] : c_data[3:0]);
+              st <= T_IDLE;
+            end
+          end
+          default: st <= T_IDLE;
+        endcase
+      end
+    logic unused_tc;
+    assign unused_tc = tiled_en;
+  end endgenerate
 endmodule
 `default_nettype wire

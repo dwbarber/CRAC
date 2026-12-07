@@ -10,7 +10,8 @@ module crac_core #(
   parameter bit STAGE_B_EN = 1'b1,
   parameter int PAL_RGB_BITS = 6,           // 6 (RGB222) or 12 (RGB444)
   parameter bit SCREENDOOR_EN = 1'b0,
-  parameter bit PERF_EN       = 1'b0
+  parameter bit PERF_EN       = 1'b0,
+  parameter bit TEX_CACHE_EN  = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -86,6 +87,7 @@ module crac_core #(
   logic [3:0]  pal_wr_idx, pal_lo_wr_idx;
   logic [5:0]  pal_wr_data, pal_lo_wr_data;
   logic [1:0]  raster_opt, disp_opt;
+  logic        tex_tiled_en;
   logic [20:0] screendoor;
   logic        perf_wr;
   logic [11:0] perf_addr;
@@ -103,12 +105,12 @@ module crac_core #(
   logic [11:0] x_addr;
   logic [31:0] x_wdata, x_rdata, g_reg_rdata, g_rd_q;
 
-  crac_csr #(.SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN)) u_csr (.clk(clk_core), .rst_n(rst_core_n),
+  crac_csr #(.SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN), .TEX_CACHE_EN(TEX_CACHE_EN)) u_csr (.clk(clk_core), .rst_n(rst_core_n),
     .req(csr_req), .gnt(csr_gnt), .we(csr_we), .addr(csr_addr), .wdata(csr_wdata),
     .rvalid(csr_rvalid), .rdata(csr_rdata),
     .ctrl, .sck_div, .sample_dly, .burst_cap, .scan_chunk, .scan_wm, .cs_gap,
     .fb0_base, .fb1_base, .z_base, .feed_base, .feed_cfg, .pal_wr_en, .pal_wr_idx, .pal_wr_data,
-    .pal_lo_wr_en, .pal_lo_wr_idx, .pal_lo_wr_data, .raster_opt, .disp_opt, .screendoor,
+    .pal_lo_wr_en, .pal_lo_wr_idx, .pal_lo_wr_data, .raster_opt, .tex_tiled_en, .disp_opt, .screendoor,
     .perf_wr, .perf_addr, .perf_wdata, .perf_rdata,
     .push_valid, .push_data, .push_ready, .irq, .shader_prog, .shader_len, .frame_lsb,
     .status, .evt_vsync, .evt_frame_done, .evt_underrun, .underrun_count, .raster_cycles, .cap_eff,
@@ -396,8 +398,8 @@ module crac_core #(
   logic [24:0] t_m_addr;
   logic [7:0]  t_m_len;
   generate if (STAGE_B_EN) begin : g_tex
-    tex_fetch u_tex (
-      .clk(clk_core), .rst_n(rst_core_n), .frame_clear(tex_frame_clr),
+    tex_fetch #(.TEX_CACHE_EN(TEX_CACHE_EN)) u_tex (
+      .clk(clk_core), .rst_n(rst_core_n), .frame_clear(tex_frame_clr), .tiled_en(tex_tiled_en),
       .req_valid(tex_req_v), .tex_base(obj_tex_base), .req_u(tex_u), .req_v(tex_v),
       .resp_valid(tex_resp_v), .texel_data(tex_data), .busy(tex_busy),
       .m_req_valid(t_m_valid), .m_req_ready(t_m_ready), .m_req_addr(t_m_addr), .m_req_len(t_m_len),
@@ -407,7 +409,7 @@ module crac_core #(
     assign tex_resp_v = 1'b0; assign tex_data = 4'd0; assign tex_busy = 1'b0;
     assign t_m_valid = 1'b0; assign t_m_addr = '0; assign t_m_len = '0;
     logic unused_tex;
-    assign unused_tex = ^{tex_frame_clr, tex_req_v, tex_u, tex_v, t_m_ready, t_m_rvalid, t_m_done};
+    assign unused_tex = ^{tex_frame_clr, tex_tiled_en, tex_req_v, tex_u, tex_v, t_m_ready, t_m_rvalid, t_m_done};
   end endgenerate
 
   logic p4_busy, p4_is_tex, use_tex_p4;
