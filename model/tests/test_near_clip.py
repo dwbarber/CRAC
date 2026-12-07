@@ -46,3 +46,16 @@ def test_flythrough_corridor_no_negative_z():
         for ct in clipped:
             assert all(v.z >= zn for v in ct)
     assert 1 in counts and 2 in counts and 0 in counts
+
+
+def test_geom_near_clip_integration():
+    """geom.run(..., near_clip=True) emits more triangles than reject-mode near the camera."""
+    from cracmodel import bake, geom, image, record
+    m = image.model_bytes(bake.torus(nu=8, nv=4), scale=1.25, gouraud=True, dither=True)
+    ntri = len(m) // 32
+    pose_kw = dict(dist=400, ax=0x10, ay=0x40, al=0xE5, spin=(-2, 5, 0))
+    rej_words = sum(geom.run(m, ntri, 3, geom.Pose(**pose_kw), near_clip=False), [])
+    clip_words = sum(geom.run(m, ntri, 3, geom.Pose(**pose_kw), near_clip=True), [])
+    n_rej_tris = sum(1 for h, _ in record.parse(rej_words) if h.op == record.OP_TRI)
+    n_clip_tris = sum(1 for h, _ in record.parse(clip_words) if h.op == record.OP_TRI)
+    assert n_clip_tris > n_rej_tris
