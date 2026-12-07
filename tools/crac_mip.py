@@ -10,10 +10,15 @@ Each level halves the size (256x256 -> ... -> 1x1). A 2x2 block of texel indices
         convention of cracmodel.shader TEX_4BPP_SHADE and the default palette.
 
 Levels are packed like cracmodel.image.pack_texture_4bpp (even x in the low nibble, row stride
-size / 2 bytes; the 1x1 level takes one byte). How the levels sit in PSRAM is decided by the mipmap
-texture unit; this tool only produces the levels.
+size / 2 bytes; the 1x1 level takes one byte).
+
+--chain writes the PSRAM blob the addon/16 mipmap texture unit (tex_fetch MIPMAP_EN=1) reads: the
+first 4 levels (256, 128, 64, 32) at tex_base + 0x0000 / 0x8000 / 0xA000 / 0xA800, 0xAA00 bytes total.
+Each level is linear (as above) or, with --tiled (RASTER_OPT[2] tiled fetch), 4x4 tiles of 8 bytes in
+tile raster order (tile ty * size/4 + tx; row ly at +2*ly; even x in the low nibble).
 
   crac_mip.py TEX.png [--palette default|NAME_444] [--mode rgb|ramp] [-o PREFIX] [--preview OUT.png]
+              [--chain OUT.bin [--tiled]]
       PREFIX_L0.bin ... PREFIX_L8.bin (packed levels); --preview writes all levels side by side.
 """
 import argparse, sys
@@ -74,6 +79,30 @@ def pack_level(idx) -> bytes:
         return idx[:, 0].tobytes()
     return ((idx[:, 1::2] << 4) | idx[:, 0::2]).astype(np.uint8).tobytes()
 
+MIP_SIZES = (256, 128, 64, 32)
+MIP_OFFSETS = (0x0000, 0x8000, 0xA000, 0xA800)
+MIP_CHAIN_BYTES = 0xAA00
+
+def pack_level_tiled(idx) -> bytes:
+    """4x4 tiles, 8 B each, tiles in raster order; inside a tile 2 B per row, even x in the low nibble."""
+    idx = np.asarray(idx, np.uint8) & 15
+    s = idx.shape[0]
+    assert idx.shape == (s, s) and s % 4 == 0, "tiled level must be square, multiple of 4"
+    t = idx.reshape(s // 4, 4, s // 4, 4).transpose(0, 2, 1, 3)           # (ty, tx, ly, lx)
+    return ((t[..., 1::2] << 4) | t[..., 0::2]).astype(np.uint8).tobytes()
+
+def pack_chain(levels, tiled=False) -> bytes:
+    """PSRAM mip chain for tex_fetch MIPMAP_EN=1: levels[0..3] (256/128/64/32) at MIP_OFFSETS."""
+    if len(levels) < 4:
+        raise ValueError(f"need 4 levels (256..32), got {len(levels)}")
+    buf = bytearray(MIP_CHAIN_BYTES)
+    for off, size, lv in zip(MIP_OFFSETS, MIP_SIZES, levels):
+        if np.shape(lv) != (size, size):
+            raise ValueError(f"level at 0x{off:04X} must be {size}x{size}, got {np.shape(lv)}")
+        data = pack_level_tiled(lv) if tiled else pack_level(lv)
+        buf[off:off + len(data)] = data
+    return bytes(buf)
+
 def unpack_level(data: bytes, size: int):
     if size == 1:
         return np.frombuffer(data[:1], np.uint8).reshape(1, 1) & 15
@@ -96,6 +125,8 @@ def main(argv=None):
     ap.add_argument("--size", type=int, default=256)
     ap.add_argument("-o", "--out", help="output prefix for PREFIX_L<n>.bin")
     ap.add_argument("--preview", help="PNG with all levels side by side")
+    ap.add_argument("--chain", help="write the 4-level PSRAM mip chain (0xAA00 B) for the mipmap texture unit")
+    ap.add_argument("--tiled", action="store_true", help="--chain levels in 4x4 tiled layout (RASTER_OPT[2])")
     a = ap.parse_args(argv)
     if a.palette == "default":
         prgb = palette_rgb()
@@ -121,6 +152,16 @@ def main(argv=None):
             Path(f"{a.out}_L{n}.bin").write_bytes(data)
     print(f"{len(levels)} levels {levels[0].shape[0]}..{levels[-1].shape[0]}, {total} B "
           f"(+{100 * (total - len(pack_level(levels[0]))) / len(pack_level(levels[0])):.1f} %)")
+    if a.tiled and not a.chain:
+        print("--tiled only applies to --chain", file=sys.stderr)
+        return 1
+    if a.chain:
+        if levels[0].shape[0] != 256:
+            print("--chain needs a 256x256 texture (--size 256)", file=sys.stderr)
+            return 1
+        Path(a.chain).write_bytes(pack_chain(levels, a.tiled))
+        print(f"chain {a.chain}: {MIP_CHAIN_BYTES} B, {'tiled' if a.tiled else 'linear'}, "
+              f"levels at " + " ".join(f"+0x{o:04X}" for o in MIP_OFFSETS))
     if a.preview:
         from PIL import Image
         s = levels[0].shape[0]
