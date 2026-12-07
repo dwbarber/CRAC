@@ -157,6 +157,8 @@ package crac_pkg;
   localparam logic [11:0] CSR_RT_RAY_BASE    = 12'h38C;  // 25-bit PSRAM ray-in buffer base
   localparam logic [11:0] CSR_RT_HIT_BASE    = 12'h390;  // 25-bit PSRAM hit-out buffer base
   localparam logic [11:0] CSR_RT_COUNT       = 12'h394;  // [15:0]=ray count
+  // Mipmap LOD control (addon/16-mipmaps)
+  localparam logic [11:0] CSR_MIP_CTRL       = 12'h3A0;  // [0]=mip_en,[2:1]=max_lod,[5:3]=lod_bias(s3)
 
   localparam logic [31:0] CRAC_ID = 32'h4352_4143;       // "CRAC"
 
