@@ -6,7 +6,7 @@ RTL_SRCS := $(RTL_PKG) $(filter-out $(RTL_PKG),$(shell find rtl -name '*.sv' -no
 # Pad-ring top: TSMC IO cells, simulated with tb/models/tsmc18_io_stub.v
 CHIP_SRCS := $(RTL_SRCS) $(wildcard rtl/chip/*.sv) tb/models/tsmc18_io_stub.v
 # Top modules to lint.
-TOPS     := sync2 display_top psram_ctrl raster_top tex_fetch obj_reg_block obj_walker geom_engine boot_fsm snes_pad spi_csr crac_core crac_top
+TOPS     := sync2 display_top psram_ctrl raster_top tex_fetch obj_reg_block obj_walker geom_engine boot_fsm snes_pad spi_csr perf_counters crac_core crac_top
 FPGA_TOPS := crac_m1_1_top crac_fpga_top top_raster top_gpu
 FPGA_SRCS := $(shell find fpga -name '*.sv' | sort) tb/fpga_stubs/xilinx_stubs.sv
 PY       := python3
@@ -85,7 +85,7 @@ reports:
 
 # Test groups: disjoint, together they are the whole suite (tb/pkg/test_test_groups.py checks).
 TEST_FAST   := model/tests tb/pkg tb/sync2 tb/async_fifo tb/raster_div tb/shader tb/feeder tb/geom \
-               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/tex_fetch
+               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/tex_fetch tb/perf
 TEST_MEM    := tb/psram_ctrl
 TEST_PIXEL  := tb/display tb/raster tb/fpga_top tb/simframe tb/top_raster tb/top_gpu
 TEST_SYSTEM := tb/core tb/fpga_full
