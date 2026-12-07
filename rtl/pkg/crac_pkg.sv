@@ -150,6 +150,13 @@ package crac_pkg;
   localparam logic [11:0] CSR_MAC_YBASE      = 12'h36C;  // 25-bit PSRAM int32 output vector base
   localparam logic [11:0] CSR_MAC_DIMS       = 12'h370;  // [15:0]=rows,[31:16]=cols (1..64)
   localparam logic [11:0] CSR_MAC_STRIDE     = 12'h374;  // [15:0]=W row byte stride (0=cols)
+  // Ray-tracing BVH2 + fixed-point MT unit (addon/14-rt-unit)
+  localparam logic [11:0] CSR_RT_CTRL        = 12'h380;  // [0]=go(W1P),[1]=busy(RO),[2]=done(W1C),[31:16]=t_min
+  localparam logic [11:0] CSR_RT_BVH_BASE    = 12'h384;  // 25-bit PSRAM BVH2 node base
+  localparam logic [11:0] CSR_RT_TRI_BASE    = 12'h388;  // 25-bit PSRAM triangle base
+  localparam logic [11:0] CSR_RT_RAY_BASE    = 12'h38C;  // 25-bit PSRAM ray-in buffer base
+  localparam logic [11:0] CSR_RT_HIT_BASE    = 12'h390;  // 25-bit PSRAM hit-out buffer base
+  localparam logic [11:0] CSR_RT_COUNT       = 12'h394;  // [15:0]=ray count
 
   localparam logic [31:0] CRAC_ID = 32'h4352_4143;       // "CRAC"
 
