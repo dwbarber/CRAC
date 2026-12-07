@@ -43,7 +43,7 @@ module tb_psram_ctrl #(
     .raw_mode_en(1'b0), .raw_data_q(1'b0), .raw_we(1'b0), .raw_addr(24'd0), .raw_mode(8'd0),
     .raw_dummy(4'd0), .raw_nbytes(3'd3), .raw_tx(32'd0), .raw_rx, .raw_busy,
     .mem_ready, .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
-    .sck, .cs_n, .sd_o, .sd_oe, .sd_i);
+    .sck, .cs_n, .sd_o, .sd_oe, .sd_i, .dbg_port_busy());
 
   qspi_pmod #(.T_SCK_OUT(T_SCK_OUT), .T_CS_OUT(T_CS_OUT), .T_SD_OUT(T_SD_OUT), .T_SD_IN(T_SD_IN),
               .DELAY_MODE(DELAY_MODE), .VERBOSE(1)) pmod (.sck, .cs_n, .sd_o, .sd_oe, .sd_i);

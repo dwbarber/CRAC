@@ -65,7 +65,7 @@ module top_raster #(
     .raw_we(1'b0), .raw_addr(24'd0), .raw_mode(8'd0), .raw_dummy(4'd0),
     .raw_nbytes(3'd0), .raw_tx(32'd0), .raw_rx, .raw_busy,
     .mem_ready, .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
-    .sck, .cs_n, .sd_o, .sd_oe, .sd_i);
+    .sck, .cs_n, .sd_o, .sd_oe, .sd_i, .dbg_port_busy());
 
   // ---------------- Front / back buffer swap at vsync
   logic front, swap_pending, frame_done, swap_ack, front_next, evt_vsync;
@@ -171,7 +171,7 @@ module top_raster #(
   raster_top #(.SHADER_EN(1'b1)) u_raster (
     .clk(clk_core), .rst_n(rst_core_n), .run(raster_run), .swap_ack, .frame_done,
     .shader_prog(256'd0), .shader_len(6'd0), .frame_num(8'd0),
-    .busy(raster_busy), .at_hdr(), .cycles(raster_cycles),
+    .busy(raster_busy), .at_hdr(), .dbg_sh_active(), .cycles(raster_cycles),
     .back_base(front ? crac_mem_pkg::FB0_DEFAULT : crac_mem_pkg::FB1_DEFAULT),
     .z_base(crac_mem_pkg::Z_DEFAULT),
     .clear_color_en(1'b1), .clear_z_en(1'b0), .clear_color(cur_clear), .clear_z(8'hFF),

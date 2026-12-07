@@ -45,7 +45,8 @@ module psram_ctrl #(
   output logic [2:0]          cs_n,
   output logic [3:0]          sd_o,
   output logic [3:0]          sd_oe,
-  input  wire logic [3:0]     sd_i
+  input  wire logic [3:0]     sd_i,
+  output logic [NP-1:0]       dbg_port_busy
 );
   // tCEM <= 8 us burst length cap scaled by SCK divider
   logic [7:0] cap_max;
@@ -168,6 +169,10 @@ module psram_ctrl #(
   end
   assign rdata    = phy_rdata;
   assign raw_busy = raw_pend || owner == O_RAW;
+  always @(*) begin
+    dbg_port_busy = '0;
+    if (owner == O_PORT) dbg_port_busy[own_port] = 1'b1;
+  end
 
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) begin

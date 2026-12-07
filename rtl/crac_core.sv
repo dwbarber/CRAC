@@ -9,7 +9,8 @@ module crac_core #(
   parameter bit GEOM_EN    = 1'b1,
   parameter bit STAGE_B_EN = 1'b1,
   parameter int PAL_RGB_BITS = 6,           // 6 (RGB222) or 12 (RGB444)
-  parameter bit SCREENDOOR_EN = 1'b0
+  parameter bit SCREENDOOR_EN = 1'b0,
+  parameter bit PERF_EN       = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -86,6 +87,9 @@ module crac_core #(
   logic [5:0]  pal_wr_data, pal_lo_wr_data;
   logic [1:0]  raster_opt, disp_opt;
   logic [20:0] screendoor;
+  logic        perf_wr;
+  logic [11:0] perf_addr;
+  logic [31:0] perf_wdata, perf_rdata;
   logic        evt_vsync, evt_frame_done, evt_underrun;
   logic [15:0] underrun_count, ram_a_id, ram_b_id;
   logic [23:0] flash_jedec;
@@ -99,12 +103,13 @@ module crac_core #(
   logic [11:0] x_addr;
   logic [31:0] x_wdata, x_rdata, g_reg_rdata, g_rd_q;
 
-  crac_csr #(.SCREENDOOR_EN(SCREENDOOR_EN)) u_csr (.clk(clk_core), .rst_n(rst_core_n),
+  crac_csr #(.SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN)) u_csr (.clk(clk_core), .rst_n(rst_core_n),
     .req(csr_req), .gnt(csr_gnt), .we(csr_we), .addr(csr_addr), .wdata(csr_wdata),
     .rvalid(csr_rvalid), .rdata(csr_rdata),
     .ctrl, .sck_div, .sample_dly, .burst_cap, .scan_chunk, .scan_wm, .cs_gap,
     .fb0_base, .fb1_base, .z_base, .feed_base, .feed_cfg, .pal_wr_en, .pal_wr_idx, .pal_wr_data,
     .pal_lo_wr_en, .pal_lo_wr_idx, .pal_lo_wr_data, .raster_opt, .disp_opt, .screendoor,
+    .perf_wr, .perf_addr, .perf_wdata, .perf_rdata,
     .push_valid, .push_data, .push_ready, .irq, .shader_prog, .shader_len, .frame_lsb,
     .status, .evt_vsync, .evt_frame_done, .evt_underrun, .underrun_count, .raster_cycles, .cap_eff,
     .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
@@ -188,6 +193,7 @@ module crac_core #(
   logic             flash_quad;
   assign flash_quad = flash_sr2[1] && !feed_cfg[0];
 
+  logic [NP-1:0]    m_port_busy;
   psram_ctrl #(.NP(NP), .F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US)) u_mem (
     .clk(clk_core), .rst_n(rst_core_n), .sck_div, .sample_dly, .cs_gap, .burst_cap, .flash_quad, .cap_eff,
     .req_valid(m_valid), .req_ready(m_ready), .req_we(m_we), .req_addr(m_addr), .req_len(m_len),
@@ -197,7 +203,8 @@ module crac_core #(
     .raw_we(raw_op[22]), .raw_addr(raw_addr[23:0]), .raw_mode(raw_addr[31:24]), .raw_dummy(raw_op[26:23]),
     .raw_nbytes(raw_op[31:29]), .raw_tx, .raw_rx, .raw_busy,
     .mem_ready, .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
-    .sck(qspi_sck), .cs_n(qspi_cs_n), .sd_o(qspi_sd_o), .sd_oe(qspi_sd_oe), .sd_i(qspi_sd_i));
+    .sck(qspi_sck), .cs_n(qspi_cs_n), .sd_o(qspi_sd_o), .sd_oe(qspi_sd_oe), .sd_i(qspi_sd_i),
+    .dbg_port_busy(m_port_busy));
   assign mem_rdata = m_rdata;
 
   // Front/back framebuffer swap at vsync
@@ -334,14 +341,14 @@ module crac_core #(
   logic        r_we;
   logic [24:0] r_addr;
   logic [7:0]  r_len, r_wdata;
-  logic        tex_frame_clr, tex_req_v, tex_resp_v, tex_busy;
+  logic        tex_frame_clr, tex_req_v, tex_resp_v, tex_busy, raster_sh_active;
   logic [7:0]  tex_u, tex_v;
   logic [3:0]  tex_data;
   raster_top #(.SHADER_EN(SHADER_EN), .UV_EN(STAGE_B_EN), .TEX_EN(STAGE_B_EN),
                .SCREENDOOR_EN(SCREENDOOR_EN)) u_raster (
     .clk(clk_core), .rst_n(rst_core_n), .run, .swap_ack, .frame_done,
     .shader_prog, .shader_len, .frame_num(frame_lsb),
-    .busy(raster_busy), .at_hdr(raster_at_hdr), .cycles(raster_cycles),
+    .busy(raster_busy), .at_hdr(raster_at_hdr), .dbg_sh_active(raster_sh_active), .cycles(raster_cycles),
     .back_base(front ? fb0_base : fb1_base), .z_base, .clear_color_en(ctrl[4]), .clear_z_en(ctrl[5]),
     .clear_color(ctrl[15:12]), .clear_z(ctrl[23:16]),
     .bayer2_en(raster_opt[0]), .tex_jitter_en(raster_opt[1]), .sd_cfg(screendoor),
@@ -427,6 +434,23 @@ module crac_core #(
   assign p4_wready          = (!p4_busy || !p4_is_tex) && m_wready[4];
   assign p4_rvalid          = p4_busy && !p4_is_tex && m_rvalid[4];
   assign p4_done            = p4_busy && !p4_is_tex && m_done[4];
+
+  // Performance counters (optional, off by default)
+  generate if (PERF_EN) begin : g_perf
+    perf_counters u_perf (
+      .clk(clk_core), .rst_n(rst_core_n),
+      .csr_wr(perf_wr), .csr_addr(perf_addr), .csr_wdata(perf_wdata), .csr_rdata(perf_rdata),
+      .evt_raster_busy(raster_busy),
+      .evt_geom_busy(geom_busy || walker_busy),
+      .evt_tex_stall(tex_busy),
+      .evt_shader_busy(raster_sh_active),
+      .evt_link_busy(m_port_busy),
+      .evt_frame_done(frame_done));
+  end else begin : g_noperf
+    assign perf_rdata = 32'd0;
+    logic unused_perf_c;
+    assign unused_perf_c = ^{perf_wr, perf_addr, perf_wdata, raster_sh_active, m_port_busy};
+  end endgenerate
 
   // Status & debug outputs
   logic ur_sticky;
