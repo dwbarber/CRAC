@@ -56,14 +56,16 @@ module crac_croc_bridge #(
   logic [11:0] cpu_csr_addr;
   logic [31:0] cpu_csr_wdata, cpu_csr_rdata;
 
+  logic        obi_gnt_int;
   obi_to_csr #(.BASE_ADDR(BASE_ADDR), .ID_W(ID_W)) u_obi (
     .clk(clk_cpu), .rst_n(rst_cpu_n),
-    .obi_req(obi_req && !strap_cpu), .obi_gnt, .obi_we, .obi_be, .obi_addr, .obi_wdata, .obi_aid,
+    .obi_req(obi_req && !strap_cpu), .obi_gnt(obi_gnt_int), .obi_we, .obi_be, .obi_addr, .obi_wdata, .obi_aid,
     .obi_rvalid, .obi_rdata, .obi_rid, .obi_err,
     .csr_req(cpu_csr_req), .csr_gnt(cpu_csr_gnt), .csr_we(cpu_csr_we),
     .csr_addr(cpu_csr_addr), .csr_wdata(cpu_csr_wdata),
     .csr_rvalid(cpu_csr_rvalid), .csr_rdata(cpu_csr_rdata)
   );
+  assign obi_gnt = obi_gnt_int && !strap_cpu;
 
   logic        core_croc_req, core_croc_gnt, core_croc_we, core_croc_rvalid;
   logic [11:0] core_croc_addr;

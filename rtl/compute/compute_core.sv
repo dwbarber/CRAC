@@ -88,7 +88,6 @@ module compute_core #(
   assign exec_t  = (MT_EN && run1 && (!run0 || pref_t)) ? 1'b1 : 1'b0;
 
   assign busy      = (st != S_IDLE);
-  assign lsu_stall = (st == S_FLUSH) || ((st == S_RUN) && !any_run);
 
   // CSR reads
   always @(*) begin
@@ -169,6 +168,7 @@ module compute_core #(
 
   logic is_mem_op;
   assign is_mem_op = (op == 4'h7) || (op == 4'h8);
+  assign lsu_stall = (st == S_FLUSH) || ((st == S_RUN) && (!any_run || (is_mem_op && lsu_busy)));
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin

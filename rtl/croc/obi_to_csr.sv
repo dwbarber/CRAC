@@ -47,7 +47,7 @@ module obi_to_csr #(
   assign in_win     = (obi_addr[31:12] == BASE_ADDR[31:12]);
   assign bad_access = !in_win || (obi_addr[1:0] != 2'b00) || (obi_we && (obi_be != 4'hF));
 
-  assign obi_gnt   = (st == S_IDLE) && obi_req;
+  assign obi_gnt   = (st == S_IDLE);
   assign csr_req   = (st == S_REQ);
   assign csr_we    = we_q;
   assign csr_addr  = addr_q;
