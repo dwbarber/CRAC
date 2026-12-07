@@ -86,19 +86,20 @@ reports:
 
 # Test groups: disjoint, together they are the whole suite (tb/pkg/test_test_groups.py checks).
 TEST_FAST   := model/tests tb/pkg tb/sync2 tb/async_fifo tb/raster_div tb/shader tb/feeder tb/geom \
-               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/tex_fetch tb/perf tb/psram_bus2 tb/anim tb/cmdproc tb/croc tb/copy tb/compute tb/tensor tb/rt tb/shader_mt
+               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/tex_fetch tb/perf tb/psram_bus2 tb/anim tb/cmdproc tb/croc tb/copy tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap
 TEST_MEM    := tb/psram_ctrl
 TEST_PIXEL  := tb/display tb/raster tb/fpga_top tb/simframe tb/top_raster tb/top_gpu
 TEST_SYSTEM := tb/core tb/fpga_full
 TEST_CHIP   := tb/chip tb/vsim
 PYTEST      := $(PY) -m pytest -q -p no:warnings -rfE
 
-.PHONY: test-fast test-mem test-pixel test-system test-chip test-gl
+.PHONY: test-fast test-mem test-pixel test-system test-chip test-gl test-mipmap
 test-fast:   ; $(PYTEST) $(TEST_FAST)
 test-mem:    ; $(PYTEST) $(TEST_MEM)
 test-pixel:  ; $(PYTEST) $(TEST_PIXEL)
 test-system: ; $(PYTEST) $(TEST_SYSTEM)
 test-chip:   ; $(PYTEST) $(TEST_CHIP)
+test-mipmap: ; $(PYTEST) tb/mipmap
 # gate-level raster (Yosys netlist, ~1 h); the gate-level geometry tests are in test-fast
 test-gl:     ; GL_RASTER=1 $(PYTEST) -k gate_level tb/raster
 
