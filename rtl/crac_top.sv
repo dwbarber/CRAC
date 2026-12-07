@@ -15,7 +15,8 @@ module crac_top #(
   parameter bit PERF_EN       = 1'b0,
   parameter bit TEX_CACHE_EN  = 1'b0,
   parameter bit PSRAM_BUS2_EN = 1'b0,
-  parameter bit ANIM_EN       = 1'b0
+  parameter bit ANIM_EN       = 1'b0,
+  parameter bit CMDPROC_EN    = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -103,7 +104,8 @@ module crac_top #(
   crac_core #(.F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .ASSERT_NO_UNDERRUN(ASSERT_NO_UNDERRUN),
               .SHADER_EN(SHADER_EN), .GEOM_EN(GEOM_EN), .STAGE_B_EN(STAGE_B_EN),
               .PAL_RGB_BITS(PAL_RGB_BITS), .SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN),
-              .TEX_CACHE_EN(TEX_CACHE_EN), .PSRAM_BUS2_EN(PSRAM_BUS2_EN), .ANIM_EN(ANIM_EN)) u_core (
+              .TEX_CACHE_EN(TEX_CACHE_EN), .PSRAM_BUS2_EN(PSRAM_BUS2_EN), .ANIM_EN(ANIM_EN),
+              .CMDPROC_EN(CMDPROC_EN)) u_core (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .csr_req(c_req), .csr_gnt(c_gnt), .csr_we(c_we), .csr_addr(c_addr), .csr_wdata(c_wdata),
     .csr_rvalid(c_rvalid), .csr_rdata(c_rdata), .irq,

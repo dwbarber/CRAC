@@ -120,6 +120,15 @@ package crac_pkg;
   localparam logic [11:0] CSR_TABLE_BASE0    = 12'h264;
   localparam logic [11:0] CSR_TABLE_BASE1    = 12'h268;
   localparam logic [11:0] CSR_TEX_BASE       = 12'h26C;  // RO active texture PSRAM address
+  // Command processor & extended IRQ controller (0x300-0x31C)
+  localparam logic [11:0] CSR_CP_CTRL        = 12'h300;  // [0]=en, [1]=rst_ptrs(W1P), [2]=busy(RO), [3]=err(RO)
+  localparam logic [11:0] CSR_CP_RB_BASE     = 12'h304;  // 25-bit ring buffer PSRAM base
+  localparam logic [11:0] CSR_CP_RB_SIZE     = 12'h308;  // [4:0]=size_log2 (6..16, default 12 = 4 KiB)
+  localparam logic [11:0] CSR_CP_RB_WPTR     = 12'h30C;  // [15:0]=host write byte offset
+  localparam logic [11:0] CSR_CP_RB_RPTR     = 12'h310;  // [15:0]=GPU read byte offset (RO)
+  localparam logic [11:0] CSR_CP_FENCE       = 12'h314;  // [31:0]=last completed FENCE value (RO)
+  localparam logic [11:0] CSR_IRQ_EXT_STATUS = 12'h318;  // RW1C [0]=fence,[1]=dma,[2]=dispatch,[3]=mac,[4]=rt
+  localparam logic [11:0] CSR_IRQ_EXT_EN     = 12'h31C;  // RW [4:0] enable mask
 
   localparam logic [31:0] CRAC_ID = 32'h4352_4143;       // "CRAC"
 
