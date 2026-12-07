@@ -89,7 +89,7 @@ module tb_raster #(
       .rf_valid, .rf_data(rom[rp < NWORDS ? rp : 0]), .rf_ready,
       .tex_frame_clear(tfc), .tex_req_valid(treq), .tex_u(tu), .tex_v(tv), .tex_resp_valid(tresp), .tex_data(tdata),
       .req_valid, .req_ready, .req_we, .req_addr, .req_len, .wdata, .wready, .rdata, .rvalid, .done);
-    tex_fetch u_tex (.clk, .rst_n, .frame_clear(tfc), .req_valid(treq), .tex_base(25'h180_0000 + 25'(TEX_OFF)),
+    tex_fetch u_tex (.clk, .rst_n, .frame_clear(tfc), .tiled_en(1'b0), .req_valid(treq), .tex_base(25'h180_0000 + 25'(TEX_OFF)),
       .req_u(tu), .req_v(tv), .resp_valid(tresp), .texel_data(tdata), .busy(),
       .m_req_valid(tm_valid), .m_req_ready(tm_ready), .m_req_addr(tm_addr), .m_req_len(tm_len),
       .m_rvalid(tm_rvalid), .m_rdata(tm_rdata), .m_done(tm_done));
