@@ -36,7 +36,7 @@ async def pong_frame_via_ring_buffer(dut):
 
     wptr = int(os.environ["WPTR"])
     fence = int(os.environ["FENCE"])
-    await csr_rw(dut, 1, CSR["CP_RB_BASE"], 0x1038000)
+    await csr_rw(dut, 1, CSR["CP_RB_BASE"], 0x103F000)
     await csr_rw(dut, 1, CSR["CP_RB_SIZE"], 12)       # 4 KiB ring
     await csr_rw(dut, 1, CSR["IRQ_EXT_EN"], 0x1)
     await csr_rw(dut, 1, CSR["CP_CTRL"], 0x3)
