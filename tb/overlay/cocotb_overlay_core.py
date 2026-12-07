@@ -106,3 +106,72 @@ async def text_over_scene(dut):
     dut._log.info(f"overlay core: {res}")
     with open("result.json", "w") as f:
         json.dump(res, f)
+
+
+@cocotb.test(timeout_time=300, timeout_unit="ms")
+async def midframe_csr_change(dut):
+    """Mid-frame OVL_* CSR writes through crac_core's real CSR bus path:
+    frame 0 shows cfg0 (no mid-frame tearing when cfg1 is written mid-frame 0),
+    frame 1 shows cfg1 (no mid-frame tearing when en=0 is written mid-frame 1),
+    frame 2 shows plain framebuffer with OVL_STATUS.frame_on == 0."""
+    cfg0 = json.loads(os.environ["OVL_CFG0"])
+    cfg1 = json.loads(os.environ["OVL_CFG1"])
+    cfg2 = json.loads(os.environ["OVL_CFG2"])
+    dut.rst_n.value = 0
+    dut.dump_pulse.value = 0
+    csr = CsrMaster(dut, dut.clk_core)
+    await Timer(200, "ns")
+    dut.rst_n.value = 1
+    await Timer(1, "us")
+    while not (await csr.read("STATUS")) & 1:
+        await Timer(5, "us")
+
+    await csr.write(OVL_BASE, cfg0["base"])
+    await csr.write(OVL_WIN, cfg0["win"])
+    await csr.write(OVL_CTRL, cfg0["ctrl"])
+    await csr.write(OVL_STATUS, 0)
+    await csr.write("CTRL", 0x4)                             # scan_en=1, raster off
+
+    # Vsync 0: arms scanout, latches sh_ovl_* = cfg0 -> displayed frame 0 starts
+    await FallingEdge(dut.vs_n)
+    await Timer(500, "us")
+    st_f0 = await csr.read(OVL_STATUS)
+    assert ((st_f0 >> 16) & 1) == 1, f"frame 0 frame_on not set: {st_f0:#x}"
+
+    # Mid-frame 0 (~8 ms): write cfg1 through real CSR bus; CSR readback must update immediately
+    await Timer(7500, "us")
+    await csr.write(OVL_BASE, cfg1["base"])
+    await csr.write(OVL_WIN, cfg1["win"])
+    await csr.write(OVL_CTRL, cfg1["ctrl"])
+    rb1 = [await csr.read(OVL_CTRL), await csr.read(OVL_BASE), await csr.read(OVL_WIN)]
+    assert rb1 == [cfg1["ctrl"], cfg1["base"], cfg1["win"]], f"mid-frame 0 readback {rb1}"
+
+    # Vsync 1: latches sh_ovl_* = cfg1 -> displayed frame 1 starts
+    await FallingEdge(dut.vs_n)
+    await Timer(500, "us")
+    st_f1 = await csr.read(OVL_STATUS)
+    assert ((st_f1 >> 16) & 1) == 1, f"frame 1 frame_on not set: {st_f1:#x}"
+
+    # Mid-frame 1 (~8 ms): disable overlay (en=0) through real CSR bus
+    await Timer(7500, "us")
+    await csr.write(OVL_CTRL, cfg2["ctrl"])
+    assert await csr.read(OVL_CTRL) == cfg2["ctrl"]
+
+    # Vsync 2: latches sh_ovl_en = 0 -> displayed frame 2 starts (plain FB)
+    await FallingEdge(dut.vs_n)
+    await Timer(500, "us")
+    st_f2 = await csr.read(OVL_STATUS)
+    assert ((st_f2 >> 16) & 1) == 0, f"frame 2 frame_on still set: {st_f2:#x}"
+
+    # Vsync 3: ends displayed frame 2
+    await FallingEdge(dut.vs_n)
+    await Timer(1, "us")
+    res = dict(
+        underruns=await csr.read("UNDERRUN_COUNT"),
+        status=await csr.read(OVL_STATUS),
+        st_frames=[st_f0, st_f1, st_f2],
+        model_errors=list(model_errors(dut)),
+    )
+    dut._log.info(f"overlay core midframe: {res}")
+    with open("result.json", "w") as f:
+        json.dump(res, f)

@@ -115,3 +115,60 @@ def test_overlay_core_max_load():
     if misses:                                 # spec: reported, target 0 (main underruns are the hard limit)
         import warnings
         warnings.warn(f"overlay misses under max load: {misses}")
+
+
+def test_overlay_core_midframe_csr():
+    """Mid-frame OVL_* CSR writes via crac_core's real CSR bus path: shadow latch at vsync prevents
+    mid-frame tearing on frame 0 (cfg0 -> cfg1) and frame 1 (cfg1 -> en=0), taking effect cleanly
+    on frame 1 and frame 2 respectively with 0 underruns and 0 misses."""
+    fb = display.test_fb()
+    base_a = BASE
+    base_b = BASE + 0x4000
+    cfg0 = overlay.OverlayCfg(enable=True, bpp=2, base=base_a, y0=16, h=80)
+    cfg1 = overlay.OverlayCfg(enable=True, bpp=2, base=base_b, y0=40, h=100, key=2, cmap=(9, 12, 0, 5))
+    cfg2 = overlay.OverlayCfg(enable=False, bpp=2, base=base_b, y0=40, h=100, key=2, cmap=(9, 12, 0, 5))
+
+    buf_a = overlay.new_buffer(rows=80)
+    overlay.draw_text(buf_a, 1, 1, "FRAME 0 OLD CFG", 2)
+    overlay.draw_text(buf_a, 4, 6, "NO TEARING HERE", 2)
+    buf_b = overlay.new_buffer(rows=100)
+    overlay.draw_text(buf_b, 2, 2, "FRAME 1 NEW CFG", 2)
+    overlay.draw_text(buf_b, 6, 9, "SHADOW APPLIED!", 2)
+
+    combined = bytearray(overlay.OVL_BUF_BYTES)
+    combined[0:len(buf_a)] = buf_a
+    combined[0x4000:0x4000 + len(buf_b)] = buf_b
+
+    def prep(b):
+        display.write_memh(frame.pack_fb(fb), str(b / "fb.mem"))
+        display.write_memh(bytes(combined), str(b / "ovl_clear.mem"))
+
+    def cfg_words(c):
+        w = c.csr_words()
+        return json.dumps(dict(ctrl=w[overlay.CSR_OVL_CTRL], base=w[overlay.CSR_OVL_BASE],
+                               win=w[overlay.CSR_OVL_WIN]))
+
+    p = corner("max")
+    p.update(DELAY_MODE=0, OVL_BPP=2, OVL_REPLAY=1, BAKE_PSRAM="")
+    e = dict(OVL_CFG0=cfg_words(cfg0), OVL_CFG1=cfg_words(cfg1), OVL_CFG2=cfg_words(cfg2))
+    build = run("overlay_core_midframe", srcs(), "tb_overlay_core", "cocotb_overlay_core", parameters=p,
+                includes=[PSRAM_MODEL / "rtl"], test_dir=HERE, env=e, prepare=prep,
+                testcase="midframe_csr_change")
+    res = json.loads((build / "result.json").read_text())
+    assert res["model_errors"] == [0, 0, 0], res
+    assert res["underruns"] == 0, res
+    assert (res["status"] & 0xFFFF) == 0, f"overlay misses during midframe CSR test: {res}"
+
+    from display.test_display import frames_from_dump
+    imgs = frames_from_dump(build / "dump.txt")
+    w0 = overlay.vga_with_overlay(fb, buf_a, cfg0)
+    w1 = overlay.vga_with_overlay(fb, buf_b, cfg1)
+    w2 = display.vga_from_index(fb)
+    assert (w0 != w1).any() and (w1 != w2).any() and (w0 != w2).any()
+    assert len(imgs) == 3, f"expected 3 frames, got {len(imgs)}"
+    for k, (got, want, label) in enumerate([(imgs[0], w0, "frame0_cfg0"),
+                                            (imgs[1], w1, "frame1_cfg1"),
+                                            (imgs[2], w2, "frame2_off")]):
+        bad = np.argwhere(got != want)
+        assert bad.size == 0, (f"{label}: {len(bad)} wrong px, first at {tuple(bad[0])} "
+                               f"got {got[tuple(bad[0])]:#x} want {want[tuple(bad[0])]:#x}")
