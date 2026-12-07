@@ -143,6 +143,13 @@ package crac_pkg;
   localparam logic [11:0] CSR_COMP_ARG23     = 12'h354;  // [15:0]=arg2,[31:16]=arg3
   localparam logic [11:0] CSR_COMP_PIDX      = 12'h358;  // [5:0]=prog write index (auto-inc on PDATA)
   localparam logic [11:0] CSR_COMP_PDATA     = 12'h35C;  // [15:0]=16-bit instruction write
+  // Tensor streaming int8 MAC unit (addon/13-tensor)
+  localparam logic [11:0] CSR_MAC_CTRL       = 12'h360;  // [0]=go(W1P),[1]=accumulate,[2]=busy(RO),[3]=done(W1C)
+  localparam logic [11:0] CSR_MAC_WBASE      = 12'h364;  // 25-bit PSRAM int8 weight matrix base
+  localparam logic [11:0] CSR_MAC_XBASE      = 12'h368;  // 25-bit PSRAM int8 input vector base
+  localparam logic [11:0] CSR_MAC_YBASE      = 12'h36C;  // 25-bit PSRAM int32 output vector base
+  localparam logic [11:0] CSR_MAC_DIMS       = 12'h370;  // [15:0]=rows,[31:16]=cols (1..64)
+  localparam logic [11:0] CSR_MAC_STRIDE     = 12'h374;  // [15:0]=W row byte stride (0=cols)
 
   localparam logic [31:0] CRAC_ID = 32'h4352_4143;       // "CRAC"
 
