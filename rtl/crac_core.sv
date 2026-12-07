@@ -8,7 +8,8 @@ module crac_core #(
   parameter bit SHADER_EN  = 1'b1,
   parameter bit GEOM_EN    = 1'b1,
   parameter bit STAGE_B_EN = 1'b1,
-  parameter int PAL_RGB_BITS = 6            // 6 (RGB222) or 12 (RGB444)
+  parameter int PAL_RGB_BITS = 6,           // 6 (RGB222) or 12 (RGB444)
+  parameter bit SCREENDOOR_EN = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -84,6 +85,7 @@ module crac_core #(
   logic [3:0]  pal_wr_idx, pal_lo_wr_idx;
   logic [5:0]  pal_wr_data, pal_lo_wr_data;
   logic [1:0]  raster_opt, disp_opt;
+  logic [20:0] screendoor;
   logic        evt_vsync, evt_frame_done, evt_underrun;
   logic [15:0] underrun_count, ram_a_id, ram_b_id;
   logic [23:0] flash_jedec;
@@ -97,12 +99,12 @@ module crac_core #(
   logic [11:0] x_addr;
   logic [31:0] x_wdata, x_rdata, g_reg_rdata, g_rd_q;
 
-  crac_csr u_csr (.clk(clk_core), .rst_n(rst_core_n),
+  crac_csr #(.SCREENDOOR_EN(SCREENDOOR_EN)) u_csr (.clk(clk_core), .rst_n(rst_core_n),
     .req(csr_req), .gnt(csr_gnt), .we(csr_we), .addr(csr_addr), .wdata(csr_wdata),
     .rvalid(csr_rvalid), .rdata(csr_rdata),
     .ctrl, .sck_div, .sample_dly, .burst_cap, .scan_chunk, .scan_wm, .cs_gap,
     .fb0_base, .fb1_base, .z_base, .feed_base, .feed_cfg, .pal_wr_en, .pal_wr_idx, .pal_wr_data,
-    .pal_lo_wr_en, .pal_lo_wr_idx, .pal_lo_wr_data, .raster_opt, .disp_opt,
+    .pal_lo_wr_en, .pal_lo_wr_idx, .pal_lo_wr_data, .raster_opt, .disp_opt, .screendoor,
     .push_valid, .push_data, .push_ready, .irq, .shader_prog, .shader_len, .frame_lsb,
     .status, .evt_vsync, .evt_frame_done, .evt_underrun, .underrun_count, .raster_cycles, .cap_eff,
     .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
@@ -335,13 +337,14 @@ module crac_core #(
   logic        tex_frame_clr, tex_req_v, tex_resp_v, tex_busy;
   logic [7:0]  tex_u, tex_v;
   logic [3:0]  tex_data;
-  raster_top #(.SHADER_EN(SHADER_EN), .UV_EN(STAGE_B_EN), .TEX_EN(STAGE_B_EN)) u_raster (
+  raster_top #(.SHADER_EN(SHADER_EN), .UV_EN(STAGE_B_EN), .TEX_EN(STAGE_B_EN),
+               .SCREENDOOR_EN(SCREENDOOR_EN)) u_raster (
     .clk(clk_core), .rst_n(rst_core_n), .run, .swap_ack, .frame_done,
     .shader_prog, .shader_len, .frame_num(frame_lsb),
     .busy(raster_busy), .at_hdr(raster_at_hdr), .cycles(raster_cycles),
     .back_base(front ? fb0_base : fb1_base), .z_base, .clear_color_en(ctrl[4]), .clear_z_en(ctrl[5]),
     .clear_color(ctrl[15:12]), .clear_z(ctrl[23:16]),
-    .bayer2_en(raster_opt[0]), .tex_jitter_en(raster_opt[1]),
+    .bayer2_en(raster_opt[0]), .tex_jitter_en(raster_opt[1]), .sd_cfg(screendoor),
     .rf_valid(!rf_empty), .rf_data(rf_rdata), .rf_ready(rf_pop),
     .tex_frame_clear(tex_frame_clr), .tex_req_valid(tex_req_v), .tex_u(tex_u), .tex_v(tex_v),
     .tex_resp_valid(tex_resp_v), .tex_data(tex_data),

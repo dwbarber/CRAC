@@ -23,7 +23,7 @@ SCENES = REPO / "tests" / "scenes"
 OUT = REPO / "build" / "simframe_pytest"
 
 
-@pytest.mark.parametrize("scene,mode", [("border", "both"), ("shared_edge", "backdoor"), ("gradient", "scanout")])
+@pytest.mark.parametrize("scene,mode", [("border", "both"), ("shared_edge", "backdoor"), ("gradient", "scanout"), ("screendoor", "backdoor")])
 def test_framecheck(scene, mode):
     r = subprocess.run([sys.executable, str(REPO / "scripts/simframe.py"), "check", str(SCENES / f"{scene}.txt"),
                         "--mode", mode, "--out", str(OUT)], capture_output=True, text=True, timeout=1800)
@@ -49,6 +49,11 @@ def test_scene_properties():
     assert {4, 8, 12, 6} <= set(np.unique(c))                 # partly off-screen ones are visible
     g = _idx("gradient")
     assert len(np.unique(g)) == 16
+    s = _idx("screendoor")
+    # pal 5 is screendoored (checker over Gouraud background), pal 12 is solid
+    assert 5 in s and 12 in s
+    assert (s[60:110, 80:140] == 5).any() and (s[60:110, 80:140] != 5).any()
+    assert (s[130:170, 180:220] == 12).all()
 
 
 def test_shared_edges_no_gap_no_overlap():
