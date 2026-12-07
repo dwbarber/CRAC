@@ -21,7 +21,8 @@ sys.path.insert(0, str(REPO / "tb/rt"))
 import demo_ref as dr  # noqa: E402
 from rtfx import write_memh  # noqa: E402
 
-REFS = {"mandel_zoom": dr.ref_mandel_zoom, "story": dr.ref_story, "blur": dr.ref_blur, "pong": dr.ref_pong}
+REFS = {"mandel_zoom": dr.ref_mandel_zoom, "story": dr.ref_story, "blur": dr.ref_blur,
+        "pong": dr.ref_pong, "vtx_cull": dr.ref_vtx_cull}
 
 
 def sources():
@@ -71,3 +72,32 @@ def test_fw_demo_bit_exact(name):
         for k, want in enumerate(ref["frames"]):
             got = unpack_fb(sim / f"frame_{k}.mem")
             assert (got == want).all(), f"frame {k}: {(got != want).sum()} px differ"
+
+
+def test_fw_demo_story_stories260k_weights():
+    """W3: sw/demos/story.hex running in RTL with quantized stories260K weight slices is bit-exact."""
+    fw_hex = REPO / "sw/demos/story.hex"
+    assert fw_hex.exists(), "sw/demos/story.hex missing (make -C sw/demos)"
+    ref, src = dr.ref_story_stories260k()
+    mem = bytearray(0x10_0000)
+    for off, b in ref["preload"].items():
+        mem[off:off + len(b)] = b
+
+    def prep(b: Path):
+        shutil.copy(fw_hex, b / "fw.hex")
+        write_memh(b / "mem_a.mem", mem)
+        (b / "dumps.json").write_text(json.dumps([list(d) for d in ref["dumps"]]))
+        (b / "results.json").unlink(missing_ok=True)
+
+    t0 = time.time()
+    sim = run("fw_demo_story_stories260k", sources(), "tb_fw_demo", "cocotb_fw_demo", test_dir=HERE, prepare=prep,
+              parameters={"SRAM_WORDS": sram_words("story")})
+    res = json.loads((sim / "results.json").read_text())
+    print(f"fw_demo story ({src}) [sim]: {res['cyc']} core clk, wall {time.time() - t0:.1f} s, text={ref['text']!r}")
+    assert res["sentinel"] == dr.DEMO_OK, f"sentinel {res['sentinel']:#x}"
+    assert res["fence"] == ref["fences"]
+    assert (res["w0"], res["w1"]) == (ref["w0"], ref["w1"])
+    assert res["underrun"] == 0
+    for tag, lo, _ in ref["dumps"]:
+        got, want = bytes.fromhex(res[tag]), ref["want"][tag]
+        assert got == want, f"stories260k story {tag} mismatch"
