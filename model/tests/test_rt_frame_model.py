@@ -258,3 +258,46 @@ def test_full_frame_320x240():
         from cracmodel import display, frame
         os.makedirs("sim/frames/rt_frame", exist_ok=True)
         frame.save_rgb_preview(res["idx"], display.DEFAULT_PALETTE, "sim/frames/rt_frame/model.png")
+
+
+def _two_plane_scene(ids=(5, 7), zs=(900, 1200)):
+    """Root leaf with two big triangles on the z axis; rays at 0xC_0000, hits at 0xC_1000."""
+    mem = bytearray(0x10_0000)
+    for i, (tid, z) in enumerate(zip(ids, zs)):
+        mem[0x1000 + 32 * i:0x1000 + 32 * i + 32] = rt.pack_tri((-800, -800, z), (800, -800, z), (0, 800, z), tid)
+    mem[0:32] = rt.pack_bvh_node(BIG, BIG, rt.make_leaf_ref(0, 2), rt.EMPTY_REF)
+    mem[0xC_0000:0xC_0010] = rt.pack_ray((0, 0, 0), (0, 0, 16384), 6000, 0)
+    return mem
+
+
+def test_run_go_t_min_zero_keeps_old():
+    """CTRL[31:16] = 0 keeps the held t_min (RTL behaviour): run_go must use t_min_prev."""
+    assert rt.effective_t_min(rt.ctrl_word(rt.MODE_RAYBUF, t_min=0)) == 8
+    assert rt.effective_t_min(rt.ctrl_word(rt.MODE_RAYBUF, t_min=0), 1000) == 1000
+    assert rt.effective_t_min(rt.ctrl_word(rt.MODE_RAYBUF, t_min=20), 1000) == 20
+    tri_of = lambda m: struct.unpack_from("<4H", m, 0xC_1000)[1]  # noqa: E731
+    mem = _two_plane_scene()
+    rt.run_go(mem, rt.ctrl_word(rt.MODE_RAYBUF, t_min=1000), 0, 0x1000, 0xC_0000, 0xC_1000, 1)
+    assert tri_of(mem) == 7                                    # t_min 1000 skips the z=900 plane
+    mem[0xC_1000:0xC_1008] = bytes(8)
+    rt.run_go(mem, rt.ctrl_word(rt.MODE_RAYBUF, t_min=0), 0, 0x1000, 0xC_0000, 0xC_1000, 1, t_min_prev=1000)
+    assert tri_of(mem) == 7                                    # 0 keeps 1000
+    rt.run_go(mem, rt.ctrl_word(rt.MODE_RAYBUF, t_min=0), 0, 0x1000, 0xC_0000, 0xC_1000, 1)
+    assert tri_of(mem) == 5                                    # 0 keeps the reset value 8
+
+
+def test_from_prim_and_shadow_high_tri_ids():
+    """from_prim compares all 15 bits: ids that share the low byte are not skipped together."""
+    mem = _two_plane_scene(ids=(0x7FFE, 0x00FE))
+    o, d = (0, 0, 0), (0, 0, 16384)
+    assert rt.trace_ray_ex(mem, 0, 0x1000, o, d, 6000)[0][1] == 0x7FFE
+    assert rt.trace_ray_ex(mem, 0, 0x1000, o, d, 6000, from_prim=0x7FFE)[0][1] == 0x00FE
+    assert rt.trace_ray_ex(mem, 0, 0x1000, o, d, 6000, from_prim=0x00FE)[0][1] == 0x7FFE
+    assert rt.trace_ray_ex(mem, 0, 0x1000, o, d, 6000, from_prim=0x01FE)[0][1] == 0x7FFE
+    # Shadow pass on a hit with tri 0x00FE behind 0x7FFE from the light: occluded, bit 15 set, id kept
+    cam = _cam(pos=(0, 0, 0), blc=(0, 0, 16384), light=(0, 0, 0))
+    struct.pack_into("<4H", mem, 0x8000, 1200, 0x00FE, 0, 0)
+    struct.pack_into("<4H", mem, 0x8008, 900, 0x7FFE | rt.SHADOW_BIT, 0, 0)
+    rt.shadow_span(mem, 0, 0x1000, cam, rt.Span(0, 0, 2, 1), 0x8000)
+    assert struct.unpack_from("<H", mem, 0x8002)[0] == 0x80FE
+    assert struct.unpack_from("<H", mem, 0x800A)[0] == 0x7FFE

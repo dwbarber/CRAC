@@ -45,6 +45,7 @@ class Script:
         self.steps = []
         self.exp = {}                   # tag -> expected dump bytes / ovf_cnt
         self.regs = dict(bvh=0, tri=0, ray=0, hit=0, count=0, cam=0, span=0)
+        self.t_min = rt.T_MIN_RESET     # held CTRL[31:16]; a written 0 keeps the old value
 
     def freeze_image(self):
         """Call after the initial memory is built and before the first go."""
@@ -53,6 +54,8 @@ class Script:
     # ---- raw CSR ----
     def w(self, a, data):
         self.steps.append(["w", _addr(a), data & 0xFFFFFFFF])
+        if _addr(a) == CSR["RT_CTRL"]:      # plan writes happen while the unit is idle
+            self.t_min = rt.effective_t_min(data, self.t_min)
 
     def r(self, a, tag):
         self.steps.append(["r", _addr(a), tag])
@@ -77,13 +80,14 @@ class Script:
 
     def go_rt(self, ctrl, tag, during=(), timeout_us=20000):
         """CTRL write with go; the model applies the same go now. exp[tag] = expected ovf_cnt."""
-        t_min = (ctrl >> 16) & 0xFFFF
+        t_prev = self.t_min
+        t_min = self.t_min = rt.effective_t_min(ctrl, t_prev)
         self.steps.append(["go", CSR["RT_CTRL"], ctrl, IRQ_RT, tag, timeout_us,
                            [[_addr(a), v & 0xFFFFFFFF] for a, v in during], (t_min << 16) | 0x4])
         g = self.regs
         if self.frame_en:
             ovf = rt.run_go(self.mem, ctrl, g["bvh"], g["tri"], g["ray"], g["hit"], g["count"],
-                            g["cam"], g["span"])
+                            g["cam"], g["span"], t_min_prev=t_prev)
         else:
             rt.trace_batch(self.mem, g["bvh"], g["tri"], g["ray"], g["hit"], g["count"], t_min=t_min)
             ovf = 0

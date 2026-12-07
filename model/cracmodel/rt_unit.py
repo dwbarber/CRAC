@@ -458,14 +458,24 @@ def shadow_span(mem, bvh_base: int, tri_base: int, cam, span, hit_base: int, t_m
 shadow_pass = shadow_span
 
 
+T_MIN_RESET = 8               # CTRL[31:16] reset value
+
+
+def effective_t_min(ctrl: int, t_min_prev: int = T_MIN_RESET) -> int:
+    """t_min the unit holds after a CTRL write while idle: a t_min field of 0 keeps the old value."""
+    t_min = (ctrl >> CTRL_TMIN_SHIFT) & 0xFFFF
+    return t_min if t_min else t_min_prev
+
+
 def run_go(mem, ctrl: int, bvh_base: int, tri_base: int, ray_base: int = 0, hit_base: int = 0,
-           count: int = 0, cam_base: int = 0, span=0) -> int:
+           count: int = 0, cam_base: int = 0, span=0, t_min_prev: int = T_MIN_RESET) -> int:
     """One CSR_RT_CTRL go with RT_FRAME_EN=1, dispatched on mode. Returns ovf_cnt for CTRL[15:8].
 
     `mem` is indexed by the same addresses the CSRs hold (the caller picks the offset space).
+    `t_min_prev` is the t_min the unit held before this write (used when CTRL[31:16] == 0).
     """
     mode = (ctrl & CTRL_MODE_MASK) >> CTRL_MODE_SHIFT
-    t_min = (ctrl >> CTRL_TMIN_SHIFT) & 0xFFFF
+    t_min = effective_t_min(ctrl, t_min_prev)
     if mode == MODE_RAYBUF:
         return trace_batch(mem, bvh_base, tri_base, ray_base, hit_base, count, t_min=t_min,
                            fp_en=bool(ctrl & CTRL_FP_EN))
