@@ -19,7 +19,7 @@ def mac_run(
     """Execute one hardware MAC_RUN pass bit-exact with tensor_mac.sv."""
     if rows == 0 or cols == 0:
         return
-    assert cols <= vec_bytes, f"cols={cols} exceeds VEC_BYTES={vec_bytes}"
+    cols = min(cols, vec_bytes)  # RTL clamps CSR_MAC_DIMS cols to VEC_BYTES on write
     stride = w_stride if w_stride != 0 else cols
     x = np.frombuffer(mem, dtype=np.int8, count=cols, offset=x_base).astype(np.int32)
     for r in range(rows):

@@ -105,7 +105,7 @@ module cmd_proc (
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       en <= 1'b0; err_f <= 1'b0;
-      rb_base <= 25'h103_8000; rb_size_log2 <= 5'd12;
+      rb_base <= 25'h103_F000; rb_size_log2 <= 5'd12;
       rb_wptr <= 16'd0; rb_rptr <= 16'd0;
       fence_val <= 32'd0; irq_status <= 5'd0; irq_en <= 5'd0;
       st <= S_IDLE; st_after_fetch <= S_HDR;
