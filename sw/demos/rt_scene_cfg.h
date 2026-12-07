@@ -20,7 +20,7 @@
 #define RTS_CAPTION       "RT 16x8"
 #define RTS_CAPTION_COL   1
 #define RTS_CAPTION_ROW   1
-#define RTS_RING_OFF      0x38000u /* ring buffer (RAM A offset) */
+#define RTS_RING_OFF      0xB8000u /* ring buffer (RAM A offset), clear of Z8 */
 #define RTS_RING_LOG2     13       /* 8 KiB */
 
 #endif
