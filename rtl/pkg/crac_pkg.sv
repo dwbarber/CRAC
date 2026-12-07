@@ -134,6 +134,15 @@ package crac_pkg;
   localparam logic [11:0] CSR_COPY_SRC       = 12'h324;  // 25-bit PSRAM src addr (COPY) or 32-bit pattern (FILL)
   localparam logic [11:0] CSR_COPY_DST       = 12'h328;  // 25-bit PSRAM dst addr
   localparam logic [11:0] CSR_COPY_LEN       = 12'h32C;  // [19:0]=byte count
+  // Compute dispatcher, LSU & 16-bit kernel core (addon/12-compute)
+  localparam logic [11:0] CSR_COMP_CTRL      = 12'h340;  // [0]=go(W1P),[1]=busy(RO),[2]=done(W1C)
+  localparam logic [11:0] CSR_COMP_GRID      = 12'h344;  // [15:0]=grid_w,[31:16]=grid_h
+  localparam logic [11:0] CSR_COMP_BASE0     = 12'h348;  // 25-bit PSRAM base 0
+  localparam logic [11:0] CSR_COMP_BASE1     = 12'h34C;  // 25-bit PSRAM base 1
+  localparam logic [11:0] CSR_COMP_ARG01     = 12'h350;  // [15:0]=arg0,[31:16]=arg1
+  localparam logic [11:0] CSR_COMP_ARG23     = 12'h354;  // [15:0]=arg2,[31:16]=arg3
+  localparam logic [11:0] CSR_COMP_PIDX      = 12'h358;  // [5:0]=prog write index (auto-inc on PDATA)
+  localparam logic [11:0] CSR_COMP_PDATA     = 12'h35C;  // [15:0]=16-bit instruction write
 
   localparam logic [31:0] CRAC_ID = 32'h4352_4143;       // "CRAC"
 
