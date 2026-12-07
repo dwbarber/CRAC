@@ -81,6 +81,16 @@ package crac_pkg;
   localparam logic [11:0] CSR_DISP_OPT       = 12'h168;  // [0]=scanline_en, [1]=soft_h_en
   localparam logic [11:0] CSR_SCREENDOOR     = 12'h16C;  // [15:0]=sd_mask (1=skip), [19:16]=sd_pal, [20]=sd_pal_match
   localparam logic [11:0] CSR_PALETTE_LO0    = 12'h180;  // 0x180-0x1BC: RGB444 low 6 bits {R1,R0,G1,G0,B1,B0}
+  localparam logic [11:0] CSR_PERF_CTRL      = 12'h1C0;  // [0]=en, [1]=clr(W1P), [2]=auto_freeze, [3]=frozen(RO)
+  localparam logic [11:0] CSR_PERF_RASTER_CYC  = 12'h1C4;
+  localparam logic [11:0] CSR_PERF_GEOM_CYC    = 12'h1C8;
+  localparam logic [11:0] CSR_PERF_TEX_STALL   = 12'h1CC;
+  localparam logic [11:0] CSR_PERF_SHADER_BUSY = 12'h1D0;
+  localparam logic [11:0] CSR_PERF_LINK_P0     = 12'h1D4;
+  localparam logic [11:0] CSR_PERF_LINK_P1     = 12'h1D8;
+  localparam logic [11:0] CSR_PERF_LINK_P2     = 12'h1DC;
+  localparam logic [11:0] CSR_PERF_LINK_P3     = 12'h1E0;
+  localparam logic [11:0] CSR_PERF_LINK_P4     = 12'h1E4;
   localparam logic [11:0] CSR_PARTNER_BASE   = 12'h200;  // 0x200-0x2FF: geometry/boot/object registers
   localparam logic [11:0] CSR_GEOM_CTRL      = 12'h200;  // [0] spin_en [1] pad_en
   localparam logic [11:0] CSR_MODEL_BASE     = 12'h204;
