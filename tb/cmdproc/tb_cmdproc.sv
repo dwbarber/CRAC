@@ -49,7 +49,7 @@ module tb_cmdproc (
   qspi_fake #(.KIND(0), .AW(16)) u_b (.clk(clk_core), .sck, .cs_n(cs_n[2]), .din(sd_o), .dout(bo), .doe(boe));
   assign sd_i = (foe & fo) | (aoe & ao) | (boe & bo);
 
-  initial $readmemh("rb.mem", u_a.mem, 32'h38000);
+  initial $readmemh("rb.mem", u_a.mem, 32'h3F000);
 
   always @(posedge clk_core) begin
     if (frame_done) begin
