@@ -54,6 +54,12 @@ async def tensor_mac_direct_and_chunked(dut):
 
     await csr_rw(dut, 1, CSR["IRQ_EXT_EN"], 0x8)  # enable MAC done IRQ (bit 3)
 
+    # cols above VEC_BYTES are clamped on write (no x_buf overrun / 256 B read)
+    for cols_w, cols_r in ((128, 64), (65, 64), (64, 64), (44, 44)):
+        await csr_rw(dut, 1, CSR["MAC_DIMS"], (cols_w << 16) | 3)
+        dims = await csr_rw(dut, 0, CSR["MAC_DIMS"])
+        assert dims == (cols_r << 16) | 3, f"MAC_DIMS cols={cols_w} read {dims:#x}"
+
     # Layout at 0x1040000:
     #   +0x0000: W1 (16 x 64 = 1024 B)
     #   +0x0400: x1 (64 B)
