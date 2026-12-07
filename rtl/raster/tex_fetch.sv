@@ -78,7 +78,7 @@ module tex_fetch #(
     logic [3:0]         tc_valid;
     logic [TAG_W-1:0]   tc_tag  [0:3];
     logic [63:0]        tc_data [0:3];
-    logic [9:0]         tc_base_hi;
+    logic [17:0]        tc_base_hi;
 
     logic               q_tiled;
     logic [1:0]         q_slot;
@@ -100,7 +100,7 @@ module tex_fetch #(
       assign unused_tag_hi = ^req_tag_full[11:10];
     end
     assign req_nib    = {mv[1:0], mu[1:0]};
-    assign base_match = (tex_base[24:15] == tc_base_hi);
+    assign base_match = (tex_base[24:7] == tc_base_hi);   // obj_tex_base is 128 B aligned
     assign tc_hit     = !frame_clear && base_match && tc_valid[req_slot] && (tc_tag[req_slot] == req_tag);
     assign m_req_len  = q_tiled ? 8'd7 : 8'd0;
     assign done_byte  = (m_rvalid && (fill_cnt == q_in_byte)) ? m_rdata : tc_data[q_slot][q_in_byte * 8 +: 8];
@@ -109,7 +109,7 @@ module tex_fetch #(
       if (!rst_n) begin
         st <= T_IDLE; c_valid <= 1'b0; c_addr <= '0; c_data <= '0;
         q_odd <= 1'b0; q_addr <= '0; resp_valid <= 1'b0; texel_data <= '0; m_req_valid <= 1'b0;
-        tc_valid <= 4'd0; tc_base_hi <= 10'd0;
+        tc_valid <= 4'd0; tc_base_hi <= 18'd0;
         for (int i = 0; i < 4; i++) begin tc_tag[i] <= '0; tc_data[i] <= 64'd0; end
         q_tiled <= 1'b0; q_slot <= 2'd0; q_tag <= '0; q_in_byte <= 3'd0; fill_cnt <= 3'd0;
       end else begin
@@ -129,7 +129,7 @@ module tex_fetch #(
               end else begin
                 if (!base_match) begin
                   tc_valid   <= 4'd0;
-                  tc_base_hi <= tex_base[24:15];
+                  tc_base_hi <= tex_base[24:7];
                 end
                 q_tiled     <= 1'b1;
                 q_addr      <= tile_addr;
