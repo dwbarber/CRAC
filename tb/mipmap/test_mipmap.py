@@ -221,3 +221,14 @@ def test_mip_far_traffic(chains, cache_en, tiled):
     assert res["on"]["bytes"] <= res["off"]["bytes"], res
     if cache_en:
         assert res["on"]["bursts"] < res["off"]["bursts"], f"tile cache should hit more at minified LODs: {res}"
+
+
+@pytest.mark.parametrize("mip_en", [1, 0])
+def test_mip_ctrl_csr_core(mip_en):
+    """CSR_MIP_CTRL (0x3A0) decode, reset value 0b000110, readback and wiring through crac_core."""
+    here = Path(__file__).parent
+    rtl = [REPO / "rtl/pkg/crac_mem_pkg.sv", REPO / "rtl/pkg/crac_pkg.sv"] + sorted(
+        p for p in (REPO / "rtl").rglob("*.sv") if p.parent.name not in ("pkg", "chip"))
+    srcs = [*rtl, REPO / "sim/verilator/qspi_fake.sv", here / "tb_mip_core.sv"]
+    run(f"mip_core_{mip_en}", srcs, "tb_mip_core", "cocotb_mip_core", test_dir=here,
+        parameters={"MIPMAP_EN": mip_en}, env={"MIP_EN": mip_en})
