@@ -22,5 +22,7 @@ CSR = dict(
     # Command processor & extended IRQ controller
     CP_CTRL=0x300, CP_RB_BASE=0x304, CP_RB_SIZE=0x308, CP_RB_WPTR=0x30C,
     CP_RB_RPTR=0x310, CP_FENCE=0x314, IRQ_EXT_STATUS=0x318, IRQ_EXT_EN=0x31C,
+    # Copy/fill DMA engine
+    COPY_CTRL=0x320, COPY_SRC=0x324, COPY_DST=0x328, COPY_LEN=0x32C,
 )
 CRAC_ID = 0x43524143
