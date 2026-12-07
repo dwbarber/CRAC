@@ -13,7 +13,8 @@ module crac_core #(
   parameter bit PERF_EN       = 1'b0,
   parameter bit TEX_CACHE_EN  = 1'b0,
   parameter bit PSRAM_BUS2_EN = 1'b0,
-  parameter bit ANIM_EN       = 1'b0
+  parameter bit ANIM_EN       = 1'b0,
+  parameter bit CMDPROC_EN    = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -108,30 +109,65 @@ module crac_core #(
   logic        raw_go, raw_busy;
   logic [31:0] raw_op, raw_addr, raw_tx, raw_rx;
 
-  logic        x_req, x_we, x_geom, x_geom_q, g_reg_wr;
+  logic        x_req, x_we, x_geom, x_cp, x_geom_q, g_reg_wr;
   logic [11:0] x_addr;
-  logic [31:0] x_wdata, x_rdata, g_reg_rdata, g_rd_q;
+  logic [31:0] x_wdata, x_rdata, g_reg_rdata, g_rd_q, cp_rdata;
+  logic        csr_irq, cp_irq_ext, cp_busy;
+  logic        cp_csr_req, cp_csr_we, cp_csr_gnt, cp_csr_rvalid;
+  logic [11:0] cp_csr_addr;
+  logic [31:0] cp_csr_wdata;
+  logic        s_csr_req, s_csr_gnt, s_csr_we, s_csr_rvalid;
+  logic [11:0] s_csr_addr;
+  logic [31:0] s_csr_wdata, s_csr_rdata;
+
+  generate if (CMDPROC_EN) begin : g_cp_arb
+    logic [31:0] arb_rdata;
+    csr_arb u_cp_arb (
+      .clk(clk_core), .rst_n(rst_core_n),
+      .m0_req(csr_req), .m0_we(csr_we), .m0_addr(csr_addr), .m0_wdata(csr_wdata),
+      .m0_gnt(csr_gnt), .m0_rvalid(csr_rvalid),
+      .m1_req(cp_csr_req), .m1_we(cp_csr_we), .m1_addr(cp_csr_addr), .m1_wdata(cp_csr_wdata),
+      .m1_gnt(cp_csr_gnt), .m1_rvalid(cp_csr_rvalid),
+      .rdata(arb_rdata),
+      .s_req(s_csr_req), .s_we(s_csr_we), .s_addr(s_csr_addr), .s_wdata(s_csr_wdata),
+      .s_gnt(s_csr_gnt), .s_rvalid(s_csr_rvalid), .s_rdata(s_csr_rdata));
+    assign csr_rdata = arb_rdata;
+  end else begin : g_nocp_arb
+    assign s_csr_req   = csr_req;
+    assign s_csr_we    = csr_we;
+    assign s_csr_addr  = csr_addr;
+    assign s_csr_wdata = csr_wdata;
+    assign csr_gnt     = s_csr_gnt;
+    assign csr_rvalid  = s_csr_rvalid;
+    assign csr_rdata   = s_csr_rdata;
+    assign cp_csr_gnt    = 1'b0;
+    assign cp_csr_rvalid = 1'b0;
+    logic unused_cp_arb;
+    assign unused_cp_arb = ^{cp_csr_req, cp_csr_we, cp_csr_addr, cp_csr_wdata};
+  end endgenerate
 
   crac_csr #(.SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN), .TEX_CACHE_EN(TEX_CACHE_EN),
              .ANIM_EN(ANIM_EN)) u_csr (.clk(clk_core), .rst_n(rst_core_n),
-    .req(csr_req), .gnt(csr_gnt), .we(csr_we), .addr(csr_addr), .wdata(csr_wdata),
-    .rvalid(csr_rvalid), .rdata(csr_rdata),
+    .req(s_csr_req), .gnt(s_csr_gnt), .we(s_csr_we), .addr(s_csr_addr), .wdata(s_csr_wdata),
+    .rvalid(s_csr_rvalid), .rdata(s_csr_rdata),
     .ctrl, .sck_div, .sample_dly, .burst_cap, .scan_chunk, .scan_wm, .cs_gap,
     .fb0_base, .fb1_base, .z_base, .feed_base, .feed_cfg, .pal_wr_en, .pal_wr_idx, .pal_wr_data,
     .pal_lo_wr_en, .pal_lo_wr_idx, .pal_lo_wr_data, .raster_opt, .tex_tiled_en, .disp_opt, .screendoor,
     .perf_wr, .perf_addr, .perf_wdata, .perf_rdata,
     .anim_wr, .anim_addr, .anim_wdata, .anim_rdata,
-    .push_valid, .push_data, .push_ready, .irq, .shader_prog, .shader_len, .frame_lsb,
+    .push_valid, .push_data, .push_ready, .irq(csr_irq), .shader_prog, .shader_len, .frame_lsb,
     .status, .evt_vsync, .evt_frame_done, .evt_underrun, .underrun_count, .raster_cycles, .cap_eff,
     .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
     .p3_wr, .p3_addr, .p3_wdata, .p3_wr_ack, .p3_flush, .p3_rd, .p3_rd_ack, .p3_rd_data, .p3_busy,
     .raw_go, .raw_op, .raw_addr, .raw_tx, .raw_rx, .raw_busy,
     .ext_req(x_req), .ext_we(x_we), .ext_addr(x_addr), .ext_wdata(x_wdata), .ext_rdata(x_rdata));
+  assign irq = csr_irq || (CMDPROC_EN && cp_irq_ext);
 
-  // 0x200-0x2FF decode: geometry (0x200-0x220), BOOT_STATUS (0x224), object/table/tex (0x240-0x26C)
+  // 0x200-0x2FF decode: geometry/obj; 0x300-0x31C decode: cmd_proc (when CMDPROC_EN)
   assign x_geom   = (x_addr[11:8] == 4'h2);
+  assign x_cp     = CMDPROC_EN && (x_addr[11:5] == 7'b0011_000);
   assign g_reg_wr = x_req && x_we && x_geom && (x_addr[7:6] == 2'b00);
-  assign ext_req  = x_req && !x_geom;
+  assign ext_req  = x_req && !x_geom && !x_cp;
   assign ext_we   = x_we;
   assign ext_addr = x_addr;
   assign ext_wdata = x_wdata;
@@ -164,8 +200,9 @@ module crac_core #(
   always_ff @(posedge clk_core or negedge rst_core_n)
     if (!rst_core_n) begin x_geom_q <= 1'b0; g_rd_q <= '0; end
     else if (x_req) begin
-      x_geom_q <= x_geom;
-      if (x_addr[7:6] != 2'b00) g_rd_q <= obj_csr_mux;
+      x_geom_q <= x_geom || x_cp;
+      if (x_cp) g_rd_q <= cp_rdata;
+      else if (x_addr[7:6] != 2'b00) g_rd_q <= obj_csr_mux;
       else g_rd_q <= (x_addr == crac_pkg::CSR_BOOT_STATUS) ? {24'd0, boot_status} : g_reg_rdata;
     end
   assign x_rdata = x_geom_q ? g_rd_q : ext_rdata;
@@ -449,30 +486,60 @@ module crac_core #(
     assign unused_tex = ^{tex_frame_clr, tex_tiled_en, tex_req_v, tex_u, tex_v, t_m_ready, t_m_rvalid, t_m_done};
   end endgenerate
 
-  logic p4_busy, p4_is_tex, use_tex_p4;
+  // Command processor (optional, off by default)
+  logic        cp_m_valid, cp_m_ready, cp_m_rvalid, cp_m_done;
+  logic [24:0] cp_m_addr;
+  logic [7:0]  cp_m_len;
+  generate if (CMDPROC_EN) begin : g_cp
+    cmd_proc u_cp (
+      .clk(clk_core), .rst_n(rst_core_n),
+      .csr_wr(x_req && x_we && x_cp), .csr_addr(x_addr), .csr_wdata(x_wdata), .csr_rdata(cp_rdata),
+      .evt_vsync,
+      .busy_vec({4'd0, geom_busy || walker_busy, raster_busy}),
+      .ext_irq_evts(4'd0),
+      .irq_ext(cp_irq_ext), .cp_busy,
+      .m_csr_req(cp_csr_req), .m_csr_we(cp_csr_we), .m_csr_addr(cp_csr_addr), .m_csr_wdata(cp_csr_wdata),
+      .m_csr_gnt(cp_csr_gnt), .m_csr_rvalid(cp_csr_rvalid),
+      .m_req_valid(cp_m_valid), .m_req_ready(cp_m_ready), .m_req_addr(cp_m_addr), .m_req_len(cp_m_len),
+      .m_rvalid(cp_m_rvalid), .m_rdata(m_p4_rdata), .m_done(cp_m_done));
+  end else begin : g_nocp
+    assign cp_rdata = 32'd0; assign cp_irq_ext = 1'b0; assign cp_busy = 1'b0;
+    assign cp_csr_req = 1'b0; assign cp_csr_we = 1'b0; assign cp_csr_addr = 12'd0; assign cp_csr_wdata = 32'd0;
+    assign cp_m_valid = 1'b0; assign cp_m_addr = 25'd0; assign cp_m_len = 8'd0;
+    logic unused_cp;
+    assign unused_cp = ^{cp_m_ready, cp_m_rvalid, cp_m_done, cp_csr_gnt, cp_csr_rvalid};
+  end endgenerate
+
+  logic       p4_busy;
+  logic [1:0] p4_owner, p4_sel;   // 2'd0=ext, 2'd1=tex, 2'd2=cp
+  assign p4_sel = (STAGE_B_EN && t_m_valid) ? 2'd1 : ((CMDPROC_EN && cp_m_valid) ? 2'd2 : 2'd0);
   always_ff @(posedge clk_core or negedge rst_core_n)
-    if (!rst_core_n) begin p4_busy <= 1'b0; p4_is_tex <= 1'b0; end
+    if (!rst_core_n) begin p4_busy <= 1'b0; p4_owner <= 2'd0; end
     else begin
       if (!p4_busy && m_valid[4] && m_ready[4]) begin
-        p4_busy   <= 1'b1;
-        p4_is_tex <= STAGE_B_EN && t_m_valid;
+        p4_busy  <= 1'b1;
+        p4_owner <= p4_sel;
       end else if (p4_busy && m_done[4]) begin
         p4_busy <= 1'b0;
       end
     end
-  assign use_tex_p4         = STAGE_B_EN && (p4_busy ? p4_is_tex : t_m_valid);
-  assign m_valid[4]         = use_tex_p4 ? t_m_valid : p4_req_valid;
-  assign m_we[4]            = use_tex_p4 ? 1'b0      : p4_req_we;
-  assign m_addr[4*25 +: 25] = use_tex_p4 ? t_m_addr  : p4_req_addr;
-  assign m_len[4*8 +: 8]    = use_tex_p4 ? t_m_len   : p4_req_len;
-  assign m_wdata[4*8 +: 8]  = use_tex_p4 ? 8'h00     : p4_wdata;
-  assign t_m_ready          = use_tex_p4 && m_ready[4];
-  assign t_m_rvalid         = p4_busy && p4_is_tex && m_rvalid[4];
-  assign t_m_done           = p4_busy && p4_is_tex && m_done[4];
-  assign p4_req_ready       = !use_tex_p4 && m_ready[4];
-  assign p4_wready          = (!p4_busy || !p4_is_tex) && m_wready[4];
-  assign p4_rvalid          = p4_busy && !p4_is_tex && m_rvalid[4];
-  assign p4_done            = p4_busy && !p4_is_tex && m_done[4];
+  logic [1:0] p4_cur;
+  assign p4_cur             = p4_busy ? p4_owner : p4_sel;
+  assign m_valid[4]         = (p4_cur == 2'd1) ? t_m_valid  : ((p4_cur == 2'd2) ? cp_m_valid : p4_req_valid);
+  assign m_we[4]            = (p4_cur == 2'd0) ? p4_req_we  : 1'b0;
+  assign m_addr[4*25 +: 25] = (p4_cur == 2'd1) ? t_m_addr   : ((p4_cur == 2'd2) ? cp_m_addr  : p4_req_addr);
+  assign m_len[4*8 +: 8]    = (p4_cur == 2'd1) ? t_m_len    : ((p4_cur == 2'd2) ? cp_m_len   : p4_req_len);
+  assign m_wdata[4*8 +: 8]  = (p4_cur == 2'd0) ? p4_wdata   : 8'h00;
+  assign t_m_ready          = (p4_cur == 2'd1) && m_ready[4];
+  assign t_m_rvalid         = p4_busy && (p4_owner == 2'd1) && m_rvalid[4];
+  assign t_m_done           = p4_busy && (p4_owner == 2'd1) && m_done[4];
+  assign cp_m_ready         = (p4_cur == 2'd2) && m_ready[4];
+  assign cp_m_rvalid        = p4_busy && (p4_owner == 2'd2) && m_rvalid[4];
+  assign cp_m_done          = p4_busy && (p4_owner == 2'd2) && m_done[4];
+  assign p4_req_ready       = (p4_cur == 2'd0) && m_ready[4];
+  assign p4_wready          = (!p4_busy || (p4_owner == 2'd0)) && m_wready[4];
+  assign p4_rvalid          = p4_busy && (p4_owner == 2'd0) && m_rvalid[4];
+  assign p4_done            = p4_busy && (p4_owner == 2'd0) && m_done[4];
 
   // Performance counters (optional, off by default)
   generate if (PERF_EN) begin : g_perf
@@ -503,6 +570,6 @@ module crac_core #(
 
   logic unused;
   assign unused = ^{m_wready[0], m_wready[2], ctrl[31:24], ctrl[11], feed_cfg[31:1], raw_op[16:8],
-                    g_obj_done, obj_az, obj_sp_az, obj_shader_sel, tex_busy, m_rvalid_b1[1:0], m_rdata1};
+                    g_obj_done, obj_az, obj_sp_az, obj_shader_sel, tex_busy, m_rvalid_b1[1:0], m_rdata1, cp_busy};
 endmodule
 `default_nettype wire
