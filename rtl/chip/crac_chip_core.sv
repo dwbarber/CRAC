@@ -15,7 +15,8 @@ module crac_chip_core #(
   parameter bit COPY_EN       = 1'b0,
   parameter bit COMPUTE_EN    = 1'b0,
   parameter bit TENSOR_EN     = 1'b0,
-  parameter bit RT_EN         = 1'b0
+  parameter bit RT_EN         = 1'b0,
+  parameter bit SHADER_MT_EN  = 1'b0
 ) (
   input  wire logic       clk_core,
   input  wire logic       rst_n,
@@ -61,7 +62,7 @@ module crac_chip_core #(
   crac_top #(.F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .STAGE_B_EN(STAGE_B_EN),
              .PAD_HALF(PAD_HALF), .PAD_POLL(PAD_POLL), .PAL_RGB_BITS(PAL_RGB_BITS),
              .SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN), .TEX_CACHE_EN(TEX_CACHE_EN),
-             .ANIM_EN(ANIM_EN), .CMDPROC_EN(CMDPROC_EN), .COPY_EN(COPY_EN), .COMPUTE_EN(COMPUTE_EN), .TENSOR_EN(TENSOR_EN), .RT_EN(RT_EN)) u_top (
+             .ANIM_EN(ANIM_EN), .CMDPROC_EN(CMDPROC_EN), .COPY_EN(COPY_EN), .COMPUTE_EN(COMPUTE_EN), .TENSOR_EN(TENSOR_EN), .RT_EN(RT_EN), .SHADER_MT_EN(SHADER_MT_EN)) u_top (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .host_req(h_req), .host_gnt(h_gnt), .host_we(h_we), .host_addr(h_addr), .host_wdata(h_wdata),
     .host_rvalid(h_rvalid), .host_rdata(h_rdata), .irq,

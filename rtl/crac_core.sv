@@ -18,7 +18,8 @@ module crac_core #(
   parameter bit COPY_EN       = 1'b0,
   parameter bit COMPUTE_EN    = 1'b0,
   parameter bit TENSOR_EN     = 1'b0,
-  parameter bit RT_EN         = 1'b0
+  parameter bit RT_EN         = 1'b0,
+  parameter bit SHADER_MT_EN  = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -549,7 +550,7 @@ module crac_core #(
   logic [24:0] cmp_m_addr;
   logic [7:0]  cmp_m_len, cmp_m_wdata;
   generate if (COMPUTE_EN) begin : g_comp
-    compute_core u_comp (
+    compute_core #(.MT_EN(SHADER_MT_EN)) u_comp (
       .clk(clk_core), .rst_n(rst_core_n),
       .csr_wr(x_req && x_we && x_comp), .csr_addr(x_addr), .csr_wdata(x_wdata), .csr_rdata(comp_rdata),
       .busy(comp_busy), .lsu_stall(comp_lsu_stall), .done_evt(comp_done_evt),
