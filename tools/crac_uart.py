@@ -9,7 +9,7 @@
   crac_uart.py flash-bake  cube|torus [--frames N]      M1.7: program the Pmod flash @ 0, FEED_BASE=0
   crac_uart.py soak [--ram A|B] [--size N] [--burst N] [--secs S]   M1.3 hardware soak (P4)
   crac_uart.py sweep [--secs S]                   M1.3: SCK_DIV x SAMPLE_DLY pass/fail table
-  crac_uart.py shader fog|pattern|wave|zbands|off   M1.8: load a pixel-shader program
+  crac_uart.py shader fog|pattern|wave|zbands|off|FILE.s   M1.8: load a pixel-shader program
   crac_uart.py flash-image NAME_OR_FILE [--shader [NAME]]  Stage A: program boot image @ flash 0
   crac_uart.py upload-model NAME_OR_FILE [--shader [NAME]] [--color red|green|blue|grey] [--palette ...]  Instant PSRAM upload
   crac_uart.py demo [--secs 6] [--loops 1]              Cycle built-in 3D test animations live over PSRAM
@@ -328,7 +328,11 @@ def main():
     elif a.cmd == "shader":
         from cracmodel import shader
         name = a.args[0] if a.args else "off"
-        prog = shader.SHADERS[name]
+        if name in shader.SHADERS:
+            prog = shader.SHADERS[name]
+        else:                                          # assembly source file (tools/crac_asm.py)
+            import crac_asm
+            prog = crac_asm.assemble(Path(name).read_text())
         c.run(shader_ops(prog))
         print(f"shader '{name}' loaded ({len(prog)} bytes)")
     elif a.cmd in ("flash-image", "upload-model"):
