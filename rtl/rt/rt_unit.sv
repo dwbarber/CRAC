@@ -383,7 +383,7 @@ module rt_unit (
             dy        <= $signed({io_buf[9],  io_buf[8]});
             dz        <= $signed({io_buf[11], io_buf[10]});
             t_max     <= {io_buf[13], io_buf[12]};
-            ray_flags <= {m_rdata, io_buf[14]};
+            ray_flags <= {(m_rvalid ? m_rdata : io_buf[15]), io_buf[14]};
             any_hit   <= io_buf[14][0];
             cull_back <= io_buf[14][1];
             best_hit  <= 1'b0;
@@ -493,7 +493,7 @@ module rt_unit (
               box1[k] <= $signed({io_buf[12 + k*2 + 1], io_buf[12 + k*2]});
             end
             ref0 <= {io_buf[27], io_buf[26], io_buf[25], io_buf[24]};
-            ref1 <= {m_rdata,    io_buf[30], io_buf[29], io_buf[28]};
+            ref1 <= {(m_rvalid ? m_rdata : io_buf[31]), io_buf[30], io_buf[29], io_buf[28]};
             h0 <= 1'b0; h1 <= 1'b0; tn0 <= 16'hFFFF; tn1 <= 16'hFFFF;
             slab_child <= 1'b0;
             slab_ax    <= 2'd0;
@@ -651,7 +651,7 @@ module rt_unit (
             e2x    <= $signed({io_buf[13], io_buf[12]});
             e2y    <= $signed({io_buf[15], io_buf[14]});
             e2z    <= $signed({io_buf[17], io_buf[16]});
-            tri_id <= {m_rdata, io_buf[18]};
+            tri_id <= {(m_rvalid ? m_rdata : io_buf[19]), io_buf[18]};
             tx     <= {ox[15], ox} - $signed({io_buf[1][7], io_buf[1], io_buf[0]});
             ty     <= {oy[15], oy} - $signed({io_buf[3][7], io_buf[3], io_buf[2]});
             tz     <= {oz[15], oz} - $signed({io_buf[5][7], io_buf[5], io_buf[4]});
