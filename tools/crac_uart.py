@@ -15,6 +15,7 @@
   crac_uart.py demo [--secs 6] [--loops 1]              Cycle built-in 3D test animations live over PSRAM
   crac_uart.py geom                               Stage A: boot status, pose, pad, triangles, geometry clocks
   crac_uart.py pose AX AY AL [--dist Q8.8]        Stage A: set the pose (angles 0..255); spin on|off
+  crac_uart.py mip [on|off] [--max-lod N] [--lod-bias N] [--tiled|--linear]   addon/16: CSR_MIP_CTRL & RASTER_OPT[2]
 
 Needs pyserial. Protocol: 'W' a0 a1 d0..d3 -> 'K' ; 'R' a0 a1 -> d0..d3 (little-endian).
 """
@@ -26,9 +27,46 @@ from cracmodel.csr import CSR                      # noqa: E402
 
 EXTRA = {"ID_FLASH": 0x030, "ID_RAM": 0x034, "FLASH_SR": 0x038, "RAW_OP": 0x104, "RAW_ADDR": 0x108,
          "RAW_TX": 0x10C, "RAW_RX": 0x110, "SOAK_CTRL": 0x300, "SOAK_BASE": 0x304, "SOAK_SIZE": 0x308,
-         "SOAK_BURST": 0x30C, "SOAK_PASSES": 0x310, "SOAK_ERRORS": 0x314, "SOAK_FIRST_ERR": 0x318}
-REGS = {**CSR, **EXTRA}
+         "SOAK_BURST": 0x30C, "SOAK_PASSES": 0x310, "SOAK_ERRORS": 0x314, "SOAK_FIRST_ERR": 0x318,
+         "MIP_CTRL": 0x3A0}
+REGS = {**EXTRA, **CSR}
 RAMA, RAMB = 0x1000000, 0x1800000
+
+RASTER_OPT_BAYER2     = 1 << 0
+RASTER_OPT_TEX_JITTER = 1 << 1
+RASTER_OPT_TEX_TILED  = 1 << 2
+
+
+def encode_raster_opt(bayer2=False, tex_jitter=False, tex_tiled=False) -> int:
+    """CSR_RASTER_OPT (0x164): [0]=bayer2_en, [1]=tex_jitter_en, [2]=tex_tiled_en."""
+    return ((RASTER_OPT_BAYER2 if bayer2 else 0)
+            | (RASTER_OPT_TEX_JITTER if tex_jitter else 0)
+            | (RASTER_OPT_TEX_TILED if tex_tiled else 0))
+
+
+def encode_mip_ctrl(en=True, max_lod=3, lod_bias=0) -> int:
+    """CSR_MIP_CTRL (0x3A0): [0]=mip_en, [2:1]=max_lod (0..3), [5:3]=lod_bias (s3, -4..+3)."""
+    if not 0 <= max_lod <= 3:
+        raise ValueError(f"max_lod must be 0..3, got {max_lod}")
+    if not -4 <= lod_bias <= 3:
+        raise ValueError(f"lod_bias must be -4..3, got {lod_bias}")
+    return (1 if en else 0) | ((max_lod & 3) << 1) | ((lod_bias & 7) << 3)
+
+
+def decode_mip_ctrl(val: int) -> dict:
+    """Decode CSR_MIP_CTRL (0x3A0) into {'en', 'max_lod', 'lod_bias'}."""
+    bias = (val >> 3) & 7
+    if bias & 4:
+        bias -= 8
+    return {"en": bool(val & 1), "max_lod": (val >> 1) & 3, "lod_bias": bias}
+
+
+def mip_ops(en=True, max_lod=3, lod_bias=0, tex_tiled=None, bayer2=False, tex_jitter=False):
+    """Register-op sequence for CSR_MIP_CTRL (0x3A0) and optionally CSR_RASTER_OPT[2]."""
+    if tex_tiled is not None:
+        yield ("wr", REGS["RASTER_OPT"], encode_raster_opt(bayer2=bayer2, tex_jitter=tex_jitter,
+                                                           tex_tiled=tex_tiled))
+    yield ("wr", REGS["MIP_CTRL"], encode_mip_ctrl(en=en, max_lod=max_lod, lod_bias=lod_bias))
 
 # ---------------------------------------------------------------- register-op sequences
 # Generators yield ("wr", addr, value) or ("rd", addr) and receive the read value back.
@@ -132,8 +170,11 @@ class Crac:
             self.wr(REGS["PALETTE0"] + 4 * i, hi)
             self.wr(REGS["PALETTE_LO0"] + 4 * i, lo)
 
-    def set_raster_opt(self, bayer2=False, tex_jitter=False):
-        self.wr("RASTER_OPT", (1 if bayer2 else 0) | (2 if tex_jitter else 0))
+    def set_raster_opt(self, bayer2=False, tex_jitter=False, tex_tiled=False):
+        self.wr("RASTER_OPT", encode_raster_opt(bayer2=bayer2, tex_jitter=tex_jitter, tex_tiled=tex_tiled))
+
+    def set_mip_ctrl(self, en=True, max_lod=3, lod_bias=0):
+        self.wr("MIP_CTRL", encode_mip_ctrl(en=en, max_lod=max_lod, lod_bias=lod_bias))
 
     def set_disp_opt(self, scanlines=False, soft_h=False):
         self.wr("DISP_OPT", (1 if scanlines else 0) | (2 if soft_h else 0))
@@ -231,7 +272,7 @@ def bake_words(name, frames, shader=False):
     w = bake.cube_anim(frames) if name == "cube" else bake.torus_anim(frames, shader=shader)
     return record.to_bytes(w)
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-p", "--port", default="/dev/ttyUSB1")
     ap.add_argument("cmd")
@@ -251,7 +292,11 @@ def main():
     ap.add_argument("--two-sided", action="store_true")
     ap.add_argument("--scale", type=float, default=1.35)
     ap.add_argument("--dist", type=float, default=0.0, help="camera distance (model units) for 'pose'")
-    a = ap.parse_args()
+    ap.add_argument("--max-lod", type=int, default=3, choices=range(0, 4), help="MIP_CTRL[2:1] max LOD (0..3)")
+    ap.add_argument("--lod-bias", type=int, default=0, choices=range(-4, 4), help="MIP_CTRL[5:3] signed LOD bias (-4..3)")
+    ap.add_argument("--tiled", "--tex-tiled", dest="tiled", action="store_true", help="set RASTER_OPT[2] tiled texture fetch")
+    ap.add_argument("--linear", action="store_true", help="clear RASTER_OPT[2] tiled texture fetch")
+    a = ap.parse_args(argv)
     c = Crac(a.port)
 
     if a.cmd == "ids":
@@ -397,6 +442,23 @@ def main():
             c.wr("POSE", (al << 16) | (ay << 8) | ax)
             if a.dist:
                 c.wr("DIST", int(a.dist * 256))
+    elif a.cmd == "mip":
+        if not a.args:
+            cfg = decode_mip_ctrl(c.rd("MIP_CTRL"))
+            ropt = c.rd("RASTER_OPT")
+            print(f"MIP_CTRL: en={'on' if cfg['en'] else 'off'} max_lod={cfg['max_lod']} "
+                  f"lod_bias={cfg['lod_bias']}  RASTER_OPT[2] tex_tiled={(ropt >> 2) & 1}")
+        elif a.args[0] in ("on", "off"):
+            en = a.args[0] == "on"
+            if a.tiled or a.linear:
+                ropt = c.rd("RASTER_OPT")
+                ropt = (ropt | RASTER_OPT_TEX_TILED) if a.tiled else (ropt & ~RASTER_OPT_TEX_TILED)
+                c.wr("RASTER_OPT", ropt)
+            c.set_mip_ctrl(en=en, max_lod=a.max_lod, lod_bias=a.lod_bias)
+            print(f"MIP_CTRL={encode_mip_ctrl(en, a.max_lod, a.lod_bias):#04x} "
+                  f"(en={'on' if en else 'off'} max_lod={a.max_lod} lod_bias={a.lod_bias})")
+        else:
+            ap.error("mip expects 'on', 'off', or no arguments")
     else:
         ap.error(f"unknown command {a.cmd}")
 

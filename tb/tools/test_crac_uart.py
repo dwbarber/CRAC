@@ -10,7 +10,7 @@ class FakeBridge:
     """Serial-port stand-in. Parses 'W' a0 a1 d0..d3 / 'R' a0 a1 like uart_csr_bridge.sv."""
     def __init__(self):
         self.regs = {0x000: 0x43524143, 0x030: 0xEF4018, 0x034: 0x0D5D0D5D, 0x038: 0x0200}
-        self.mem, self.rx, self.tx = {}, bytearray(), bytearray()
+        self.mem, self.rx, self.tx, self.writes = {}, bytearray(), bytearray(), []
     def write(self, b):
         self.rx += b
         while self.rx:
@@ -28,6 +28,7 @@ class FakeBridge:
     def reset_input_buffer(self):
         self.tx.clear()
     def _wr(self, a, d):
+        self.writes.append((a, d))
         if a == crac_uart.REGS["PORT3_WDATA"]:
             p = self.regs.get(crac_uart.REGS["PORT3_ADDR"], 0)
             for i in range(4): self.mem[p + i] = (d >> 8 * i) & 0xFF
@@ -84,3 +85,116 @@ def test_raw_op_encoding_matches_crac_core():
     raw_op = ops[0][2]
     assert raw_op & 0xFF == 0x02 and (raw_op >> 29) == 3 and (raw_op >> 22) & 1 and (raw_op >> 18) & 1
     assert ops[1][2] == 0x123456 and ops[2][2] == 0x030201
+
+
+def test_mip_ctrl_and_raster_opt_encoding():
+    import pytest
+    assert crac_uart.REGS["MIP_CTRL"] == 0x3A0
+    assert crac_uart.REGS["RASTER_OPT"] == 0x164
+    # Reset default: en=0, max_lod=3, lod_bias=0 -> 6'b000_11_0 = 0x06
+    assert crac_uart.encode_mip_ctrl(en=False, max_lod=3, lod_bias=0) == 0x06
+    # Enabled default: en=1, max_lod=3, lod_bias=0 -> 6'b000_11_1 = 0x07
+    assert crac_uart.encode_mip_ctrl(en=True, max_lod=3, lod_bias=0) == 0x07
+    # Signed 3-bit bias round-trip across full domain (-4..+3) and max_lod (0..3)
+    for en in (False, True):
+        for max_lod in range(4):
+            for bias in range(-4, 4):
+                w = crac_uart.encode_mip_ctrl(en=en, max_lod=max_lod, lod_bias=bias)
+                assert 0 <= w <= 0x3F
+                assert crac_uart.decode_mip_ctrl(w) == {"en": en, "max_lod": max_lod, "lod_bias": bias}
+    # Spot-check negative bias two's complement bit layout: bias=-1 -> 3'b111 in [5:3]
+    assert crac_uart.encode_mip_ctrl(en=True, max_lod=2, lod_bias=-1) == (1 | (2 << 1) | (0b111 << 3))
+    assert crac_uart.encode_mip_ctrl(en=True, max_lod=0, lod_bias=-4) == (1 | (0 << 1) | (0b100 << 3))
+    for bad_lod in (-1, 4):
+        with pytest.raises(ValueError):
+            crac_uart.encode_mip_ctrl(max_lod=bad_lod)
+    for bad_bias in (-5, 4):
+        with pytest.raises(ValueError):
+            crac_uart.encode_mip_ctrl(lod_bias=bad_bias)
+    assert crac_uart.encode_raster_opt(bayer2=True, tex_jitter=False, tex_tiled=True) == 0b101
+    assert crac_uart.encode_raster_opt(bayer2=False, tex_jitter=True, tex_tiled=True) == 0b110
+
+
+def test_crac_set_mip_ctrl_and_mip_ops():
+    c = make()
+    c.set_raster_opt(bayer2=True, tex_jitter=False, tex_tiled=True)
+    assert c.s.regs[0x164] == 0b101
+    c.set_mip_ctrl(en=True, max_lod=2, lod_bias=-1)
+    assert c.s.regs[0x3A0] == 0x3D
+    c.run(crac_uart.mip_ops(en=True, max_lod=3, lod_bias=1, tex_tiled=True, bayer2=False, tex_jitter=True))
+    assert c.s.regs[0x164] == 0b110
+    assert c.s.regs[0x3A0] == crac_uart.encode_mip_ctrl(True, 3, 1)
+
+
+def test_crac_uart_cli_mip(monkeypatch, capsys):
+    c = make()
+    c.wr("RASTER_OPT", 0b011)                              # bayer2 + tex_jitter already set
+    monkeypatch.setattr(crac_uart, "Crac", lambda port: c)
+    crac_uart.main(["-p", "FAKE", "mip", "on", "--max-lod", "2", "--lod-bias=-1", "--tiled"])
+    assert c.s.regs[0x164] == 0b111                        # preserved [1:0], set [2]
+    assert c.s.regs[0x3A0] == crac_uart.encode_mip_ctrl(True, 2, -1)
+    crac_uart.main(["-p", "FAKE", "mip", "off", "--linear"])
+    assert c.s.regs[0x164] == 0b011                        # cleared [2], preserved [1:0]
+    assert c.s.regs[0x3A0] == crac_uart.encode_mip_ctrl(False, 3, 0)
+    capsys.readouterr()
+    crac_uart.main(["-p", "FAKE", "mip"])
+    out = capsys.readouterr().out
+    assert "en=off" in out and "tex_tiled=0" in out
+
+
+def test_load_model_mip_chain_csrs(tmp_path, monkeypatch, capsys):
+    import load_model
+    chain = bytes(i & 0xFF for i in range(0xAA00))
+    chain_path = tmp_path / "chain.bin"
+    chain_path.write_bytes(chain)
+
+    CracCls = crac_uart.Crac
+
+    def run_upload(argv):
+        c = CracCls.__new__(CracCls)
+        c.s = FakeBridge()
+        monkeypatch.setattr(load_model.crac_uart, "Crac", lambda port: c)
+        monkeypatch.setattr(load_model.time, "sleep", lambda _: None)
+        rc = load_model.main(argv)
+        assert rc == 0
+        return c
+
+    # 1. --mip-chain enables CSR_MIP_CTRL automatically; --tex-tiled sets RASTER_OPT[2]
+    c = run_upload(["mario", "-p", "FAKE", "--mip-chain", str(chain_path), "--mip-addr", "0x10000",
+                    "--tex-tiled", "--bayer2", "--mip-max-lod", "2", "--mip-bias=-1"])
+    assert c.s.regs[0x3A0] == crac_uart.encode_mip_ctrl(en=True, max_lod=2, lod_bias=-1)
+    assert c.s.regs[0x164] == 0b101
+    # Verify mip chain bytes landed in RAMB + 0x10000 and PORT3 flush happened BEFORE CSR_MIP_CTRL write
+    base = crac_uart.RAMB + 0x10000
+    assert bytes(c.s.mem[base + i] for i in range(64)) == chain[:64]
+    assert bytes(c.s.mem[base + 0xAA00 - 64 + i] for i in range(64)) == chain[-64:]
+    p3_flushes = [idx for idx, (a, _) in enumerate(c.s.writes) if a == crac_uart.REGS["PORT3_CTRL"]]
+    mip_writes = [idx for idx, (a, _) in enumerate(c.s.writes) if a == 0x3A0]
+    ropt_writes = [idx for idx, (a, _) in enumerate(c.s.writes) if a == 0x164]
+    assert p3_flushes[-1] < ropt_writes[-1] < mip_writes[-1]
+
+    # 2. --mip-chain without --tex-tiled enables CSR_MIP_CTRL with linear fetch (RASTER_OPT[2]=0)
+    c2 = run_upload(["mario", "-p", "FAKE", "--mip-chain", str(chain_path)])
+    assert c2.s.regs[0x3A0] == 0x07
+    assert c2.s.regs[0x164] == 0
+
+    # 3. --mip-chain with --no-mipmap uploads blob but keeps CSR_MIP_CTRL[0]=0
+    c3 = run_upload(["mario", "-p", "FAKE", "--mip-chain", str(chain_path), "--no-mipmap"])
+    assert c3.s.regs[0x3A0] == 0x06
+
+    # 4. --mipmap without --mip-chain enables CSR_MIP_CTRL and --mip-tiled alias sets RASTER_OPT[2]
+    c4 = run_upload(["mario", "-p", "FAKE", "--mipmap", "--mip-tiled", "--mip-bias", "2"])
+    assert c4.s.regs[0x3A0] == crac_uart.encode_mip_ctrl(en=True, max_lod=3, lod_bias=2)
+    assert c4.s.regs[0x164] == 0b100
+
+    # 5. Plain upload disables CSR_MIP_CTRL (reset default 0x06) and clears RASTER_OPT[2]
+    c5 = run_upload(["mario", "-p", "FAKE"])
+    assert c5.s.regs[0x3A0] == 0x06
+    assert c5.s.regs[0x164] == 0
+
+    # 6. --options table includes all new flags
+    capsys.readouterr()
+    assert load_model.main(["--options"]) == 0
+    opts = capsys.readouterr().out
+    for flag in ("--tex-tiled", "--mip-tiled", "--mipmap", "--no-mipmap", "--mip-max-lod", "--mip-bias"):
+        assert flag in opts

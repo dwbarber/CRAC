@@ -8,8 +8,9 @@ from cracmodel.csr import CSR, CRAC_ID                         # noqa: E402
 
 EXTRA = {"ID_FLASH": 0x030, "ID_RAM": 0x034, "FLASH_SR": 0x038, "RAW_OP": 0x104, "RAW_ADDR": 0x108,
          "RAW_TX": 0x10C, "RAW_RX": 0x110, "SOAK_CTRL": 0x300, "SOAK_BASE": 0x304, "SOAK_SIZE": 0x308,
-         "SOAK_BURST": 0x30C, "SOAK_PASSES": 0x310, "SOAK_ERRORS": 0x314, "SOAK_FIRST_ERR": 0x318}
-REGS = {**CSR, **EXTRA}
+         "SOAK_BURST": 0x30C, "SOAK_PASSES": 0x310, "SOAK_ERRORS": 0x314, "SOAK_FIRST_ERR": 0x318,
+         "MIP_CTRL": 0x3A0}
+REGS = {**EXTRA, **CSR}
 CSR_SPACE = 0x1000                                             # 12-bit CSR byte address
 
 def addr_of(a) -> int:
