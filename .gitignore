@@ -27,3 +27,4 @@ sim/*
 slides/.venv/
 slides/__pycache__/
 CRAC_slide_editor.zip
+CRAC_GPU_showcase.zip

@@ -1,0 +1,80 @@
+# Independent test deck: open in Slide Studio, build or present explicitly.
+[deck]
+limit_secs = 900
+pdf_name = "CRAC_showcase_gallery.pdf"
+
+[[slide]]
+id = "showcase_starfighter"
+title = "Starfighter"
+section = "Geometry"
+presenter = "Ryan"
+secs = 20
+split = 0.40
+bullets = ["176 triangles", "Hardware rotation", "Back-face culling"]
+model3d = { model = "showcase/starfighter.obj", color = "blue", flat = true, size = 52, rot = [32, 48], spin = [1, 2] }
+notes = "Original low-poly geometry. Use f for measured FPS."
+
+[[slide]]
+id = "showcase_teapot"
+title = "Teapot"
+section = "Shading"
+presenter = "Ryan"
+secs = 20
+split = 0.40
+bullets = ["424 triangles", "Curved surfaces", "Gouraud shading"]
+model3d = { model = "showcase/teapot.obj", color = "gold", size = 52, rot = [16, 0], spin = [0, 2] }
+notes = "Original procedural Utah-style teapot, not the original Utah dataset."
+
+[[slide]]
+id = "showcase_torus_knot"
+title = "Torus knot"
+section = "Depth"
+presenter = "Ryan"
+secs = 20
+split = 0.40
+bullets = ["384 triangles", "Self-occlusion", "Depth testing"]
+model3d = { model = "showcase/torus_knot.obj", color = "red", size = 52, rot = [32, 0], spin = [1, 2] }
+notes = "Observe overlapping surfaces as the knot rotates."
+
+[[slide]]
+id = "showcase_robot"
+title = "Low-poly robot"
+section = "Geometry"
+presenter = "Ryan"
+secs = 20
+split = 0.40
+bullets = ["180 triangles", "Hard edges", "Rigid mesh"]
+model3d = { model = "showcase/robot.obj", color = "blue", flat = true, size = 52, rot = [8, 0], spin = [0, 2] }
+notes = "Rigid geometry only; no skeletal animation."
+
+[[slide]]
+id = "showcase_crate"
+title = "Textured crate"
+section = "Textures"
+presenter = "Ryan"
+secs = 20
+split = 0.40
+bullets = ["12 triangles", "256x256 texture", "4 bpp / 32 KiB", "UV mapping"]
+model3d = { model = "showcase/crate.obj", tex = "showcase/crate.png", color = "gold", size = 48, rot = [24, 32], spin = [1, 2] }
+notes = "Original indexed texture uses the default grey/red/gold/blue palette."
+
+[[slide]]
+id = "showcase_dungeon"
+title = "3D dungeon"
+section = "Rasterizer"
+presenter = "Ryan"
+secs = 30
+split = 0.40
+bullets = ["310 triangles", "Same grid as raycast", "Rasterized walls", "Not raycasting"]
+model3d = { model = "showcase/dungeon.obj", color = "gold", flat = true, size = 52, rot = [44, 16], spin = [0, 2] }
+notes = "Overhead cutaway of the maze. Check the starting orientation on CRAC; adjust rot if necessary. No ray intersections are computed by CRAC."
+
+[[slide]]
+id = "showcase_raycast"
+title = "Raycasting comparison"
+section = "Future work"
+presenter = "Ryan"
+secs = 20
+bullets = []
+image = "showcase/raycast.png"
+notes = "CPU-generated DDA image, displayed through CRAC scanout only. One ray per column; wall height from perpendicular depth. Future hardware raycaster would require an RTL addition."
