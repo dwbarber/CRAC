@@ -33,6 +33,8 @@
 ../../rtl/display/vga_timing.sv
 ../../rtl/feeder/tri_feeder.sv
 ../../rtl/geom/geom_engine.sv
+../../rtl/geom/obj_reg_block.sv
+../../rtl/geom/obj_walker.sv
 ../../rtl/geom/sin_rom.sv
 ../../rtl/pad/snes_pad.sv
 ../../rtl/psram_ctrl/mem_init.sv
@@ -43,5 +45,6 @@
 ../../rtl/raster/raster_div.sv
 ../../rtl/raster/raster_top.sv
 ../../rtl/raster/shader_core.sv
+../../rtl/raster/tex_fetch.sv
 ../../rtl/crac_core.sv
 ../../rtl/crac_top.sv
