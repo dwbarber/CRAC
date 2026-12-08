@@ -176,9 +176,9 @@ module top_raster #(
     .back_base(front ? crac_mem_pkg::FB0_DEFAULT : crac_mem_pkg::FB1_DEFAULT),
     .z_base(crac_mem_pkg::Z_DEFAULT),
     .clear_color_en(1'b1), .clear_z_en(1'b0), .clear_color(cur_clear), .clear_z(8'hFF),
-    .bayer2_en(1'b0), .tex_jitter_en(1'b0), .sd_cfg(21'd0),
+    .bayer2_en(1'b0), .tex_jitter_en(1'b0), .sd_cfg(21'd0), .mip_cfg(6'd0),
     .rf_valid, .rf_data(rom_word), .rf_ready,
-    .tex_frame_clear(), .tex_req_valid(), .tex_u(), .tex_v(), .tex_resp_valid(1'b0), .tex_data(4'd0),
+    .tex_frame_clear(), .tex_req_valid(), .tex_u(), .tex_v(), .tex_lod(), .tex_resp_valid(1'b0), .tex_data(4'd0),
     .req_valid(m_valid[1]), .req_ready(m_ready[1]), .req_we(r_we), .req_addr(r_addr), .req_len(r_len),
     .wdata(r_wdata), .wready(m_wready[1]), .rdata(m_rdata), .rvalid(m_rvalid[1]), .done(m_done[1]));
   assign m_we[1]             = r_we;
