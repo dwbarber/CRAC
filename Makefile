@@ -26,6 +26,11 @@ lint:
 	@iverilog -g2012 -s chip_rgb444 -o build/lint_chip_rgb444.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip_rgb444 OK"
 	@iverilog -g2012 -s chip_rgb444_bus2 -o build/lint_chip_rgb444_bus2.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip_rgb444_bus2 OK"
 	@yosys -q -p "read_verilog -sv $(RTL_SRCS) rtl/chip/crac_chip_core.sv; hierarchy -check -top crac_chip_core" && echo "yosys parse: crac_chip_core OK"
+	@for st in 3 4 5 6; do \
+	  verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -GSTAGE=$$st -GPAL_RGB_BITS=12 --top-module crac_chip_core $(RTL_SRCS) rtl/chip/crac_chip_core.sv || exit 1; \
+	  verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -GSTAGE=$$st --top-module crac_croc_top $(RTL_SRCS) || exit 1; \
+	  yosys -q -p "read_verilog -sv $(RTL_SRCS) rtl/chip/crac_chip_core.sv; chparam -set STAGE $$st -set PAL_RGB_BITS 12 crac_chip_core; hierarchy -check -top crac_chip_core" || exit 1; \
+	  echo "lint: STAGE=$$st crac_chip_core + crac_croc_top OK"; done
 	@for t in $(FPGA_TOPS); do \
 	  verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-DECLFILENAME -Wno-PROCASSINIT -Wno-SYNCASYNCNET --top-module $$t $(RTL_SRCS) $(FPGA_SRCS) || exit 1; \
 	  echo "verilator lint (fpga): $$t OK"; done
@@ -73,9 +78,10 @@ fpga: golden
 
 TOP    ?= top_raster
 VIVADO ?= $(if $(shell command -v vivado 2>/dev/null),vivado,vivado.bat)
+STAGE  ?=
 .PHONY: project bit prog prog-flash reports
 project: ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/create_project.tcl -tclargs $(TOP)
-bit:     ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/build.tcl -tclargs $(TOP)
+bit:     ; STAGE=$(STAGE) $(VIVADO) -mode batch -nojournal -nolog -source scripts/build.tcl -tclargs $(TOP)
 prog:    ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/program.tcl -tclargs $(TOP)
 prog-flash: ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/program_flash.tcl -tclargs $(TOP)
 reports:
