@@ -1,4 +1,6 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Add-on `addon/07-near-clip`: Near-Plane Clipping (ECE574, WPI)
+
+> **Branch `addon/07-near-clip`:** Adds fixed-point near-plane clipping support in the geometry/raster pipeline.
 
 Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
