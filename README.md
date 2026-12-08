@@ -1,4 +1,6 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Add-on `addon/06-animation`: Animation Controller (ECE574, WPI)
+
+> **Branch `addon/06-animation`:** Adds `ANIM_EN` hardware animation controller (`anim_ctrl`) and fixed-point near-plane clipping golden model.
 
 Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
