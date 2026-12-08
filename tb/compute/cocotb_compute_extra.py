@@ -440,3 +440,42 @@ async def full_48_instruction_program_store(dut):
     resp.running = False
     await RisingEdge(dut.clk)
     task.kill()
+
+
+@cocotb.test(timeout_time=30, timeout_unit="ms")
+async def program_store_locked_while_busy(dut):
+    """COMP_PIDX / COMP_PDATA writes during a dispatch are ignored: the running kernel is not
+    rewritten and PIDX is unchanged (the store is read-only while busy, like GRID/BASE/ARG)."""
+    await reset_dut(dut)
+    resp = ComputeMemResponder(dut, size=0x4000, seed=404, max_wait=1)
+    task = cocotb.start_soon(resp.run())
+    base0, base1 = 0x1000, 0x1000
+    prog = [cm.enc_ldi(6, 0)] + [cm.enc_addi(6, 6, 3)] * 20 + [cm.enc_stg8(6, 1, 0), cm.enc_exit()]
+    w, h = 16, 8
+    await csr_write(dut, CSR["COMP_PIDX"], 0)
+    for ins in prog:
+        await csr_write(dut, CSR["COMP_PDATA"], ins)
+    assert await csr_read(dut, CSR["COMP_PIDX"]) == len(prog)
+    await csr_write(dut, CSR["COMP_GRID"], (h << 16) | w)
+    await csr_write(dut, CSR["COMP_BASE0"], base0)
+    await csr_write(dut, CSR["COMP_BASE1"], base1)
+    await csr_write(dut, CSR["COMP_CTRL"], 0x4 | 0x1)
+    for _ in range(20):
+        await RisingEdge(dut.clk)
+    assert int(dut.busy.value) == 1
+    await csr_write(dut, CSR["COMP_PIDX"], 1)
+    for _ in range(8):
+        await csr_write(dut, CSR["COMP_PDATA"], cm.enc_addi(6, 6, -7))
+    assert await csr_read(dut, CSR["COMP_PIDX"]) == len(prog), "PIDX changed while busy"
+    for _ in range(50000):
+        await RisingEdge(dut.clk)
+        await Timer(1, "ns")
+        if int(dut.done_evt.value):
+            break
+    else:
+        raise AssertionError("compute_core timed out")
+    want = bytearray(0x4000)
+    cm.run_dispatch(prog, want, w, h, base0, base1, (0, 0, 0, 0))
+    assert resp.mem[base1] == want[base1] == 60, (resp.mem[base1], want[base1])
+    resp.running = False
+    task.kill()
