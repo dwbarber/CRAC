@@ -424,6 +424,245 @@ def build_rt_shade_kernel() -> list[int]:
     return p
 
 
+BLUR_DIV9_MUL = 57     # floor(s * 57 / 512) == floor(s / 9) for s in 0..135 (9 nibbles)
+BLUR_DIV9_SHIFT = 9
+
+
+def build_blur3x3_kernel() -> list[int]:
+    """3x3 box blur of a packed 4 bpp framebuffer region (one thread per output byte = pixel pair).
+
+    Dispatch: grid = (w/2, h). base0 = source byte one row above and one byte left of the region's
+    first byte (the 1-pixel border is read, never written); base1 = destination byte of the region.
+    Args: arg0 = stride in bytes (source and destination), arg1..arg3 unused.
+    Pixel (2tx, ty) = floor(sum of the 3x3 nibbles around it / 9); the even pixel is the low nibble.
+    Per source row k: b0 = byte tx-1 (its high nibble is pixel 2tx-1), b1 = byte tx, b2 = byte tx+1
+    (its low nibble is pixel 2tx+2); acc0 += hi(b0) + lo(b1) + hi(b1), acc1 += lo(b1) + hi(b1) + lo(b2).
+    """
+    p = [
+        enc_mul(1, 1, 4),                # 0  r1 = ty*stride
+        enc_alu(ALU_ADD, 0, 0, 1),       # 1  r0 = off (row ty-1, byte tx-1 relative to base0)
+        enc_ldi(2, 0),                   # 2  acc0
+        enc_ldi(3, 0),                   # 3  acc1
+        enc_ldi(5, 3),                   # 4  rows left
+        enc_ldi(1, 0),                   # 5  zero
+        enc_ldg8(6, 0, 0),               # 6  LOOP: b0
+        enc_ldi(7, 4),                   # 7
+        enc_alu(ALU_SHR, 6, 6, 7),       # 8  hi(b0)
+        enc_alu(ALU_ADD, 2, 2, 6),       # 9
+        enc_addi(6, 0, 2),               # 10
+        enc_ldg8(6, 0, 6),               # 11 b2
+        enc_ldi(7, 15),                  # 12
+        enc_alu(ALU_AND, 6, 6, 7),       # 13 lo(b2)
+        enc_alu(ALU_ADD, 3, 3, 6),       # 14
+        enc_addi(6, 0, 1),               # 15
+        enc_ldg8(6, 0, 6),               # 16 b1
+        enc_ldi(7, 15),                  # 17
+        enc_alu(ALU_AND, 7, 6, 7),       # 18 lo(b1)
+        enc_alu(ALU_ADD, 2, 2, 7),       # 19
+        enc_alu(ALU_ADD, 3, 3, 7),       # 20
+        enc_ldi(7, 4),                   # 21
+        enc_alu(ALU_SHR, 6, 6, 7),       # 22 hi(b1)
+        enc_alu(ALU_ADD, 2, 2, 6),       # 23
+        enc_alu(ALU_ADD, 3, 3, 6),       # 24
+        enc_alu(ALU_ADD, 0, 0, 4),       # 25 next source row
+        enc_addi(5, 5, -1),              # 26
+        enc_cmp(CMP_NE, 5, 1),           # 27
+        enc_br(BR_TRUE, 6),              # 28
+        enc_ldi(6, BLUR_DIV9_MUL),       # 29
+        enc_mul(2, 2, 6),                # 30
+        enc_mul(3, 3, 6),                # 31
+        enc_ldi(7, BLUR_DIV9_SHIFT),     # 32
+        enc_alu(ALU_SHR, 2, 2, 7),       # 33 pixel 2tx
+        enc_alu(ALU_SHR, 3, 3, 7),       # 34 pixel 2tx+1
+        enc_ldi(7, 4),                   # 35
+        enc_alu(ALU_SHL, 3, 3, 7),       # 36
+        enc_alu(ALU_OR, 2, 2, 3),        # 37 packed byte
+        enc_alu(ALU_SUB, 0, 0, 4),       # 38 back to row ty
+        enc_alu(ALU_SUB, 0, 0, 4),       # 39
+        enc_alu(ALU_SUB, 0, 0, 4),       # 40 r0 = ty*stride + tx
+        enc_stg8(2, 1, 0),               # 41 BASE1[ty*stride + tx]
+        enc_exit(),                      # 42
+    ]
+    assert len(p) == 43
+    return p
+
+
+def blur3x3_ref(img, x0: int, y0: int, w: int, h: int):
+    """Reference for build_blur3x3_kernel: (h, w) uint8 nibbles, floor(3x3 sum / 9) around img[y0+j, x0+i]
+    (img = palette indices, (rows, cols) with the 1-pixel border present)."""
+    import numpy as np
+    a = np.asarray(img, dtype=np.int32)
+    out = np.zeros((h, w), np.uint8)
+    for j in range(h):
+        for i in range(w):
+            out[j, i] = a[y0 + j - 1:y0 + j + 2, x0 + i - 1:x0 + i + 2].sum() // 9
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Compute vertex-transform & backface/frustum culling kernels (S5)
+# ---------------------------------------------------------------------------
+
+VTX_X_MIN, VTX_X_MAX = 48, 207     # biased half-res X frustum (maps to 320 px: 2*(bx-48))
+VTX_Y_MIN, VTX_Y_MAX = 68, 187     # biased half-res Y frustum (maps to 240 px: 2*(by-68))
+CULL_BACKFACE = 0
+CULL_VISIBLE = 1
+CULL_FRUSTUM = 2
+
+
+def build_vtx_xform_kernel() -> list[int]:
+    """Pass 1 (S5): 3D Y-rotation + screen translation + 4-bit Cohen-Sutherland frustum outcode.
+
+    Dispatch: grid = (N_VERTS, 1).
+    BASE0[4*tx + 0..2]: input signed int8 (x, y, z) model coordinates (byte 3 unused).
+    BASE1[4*tx + 0..3]: output [bx_u8, by_u8, 0, outcode], where:
+      bx = ((mul_q412(x*16, cos) + mul_q412(z*16, sin)) >> 4) + cx_bias
+      by = y + cy_bias
+      outcode = bit0(bx < 48) | bit1(bx > 207) | bit2(by < 68) | bit3(by > 187)
+    Args: arg0 = cos (Q4.12 s16), arg1 = sin (Q4.12 s16), arg2 = cx_bias, arg3 = cy_bias.
+    """
+    p = [
+        enc_ldi(1, 2),                   # 0  r1 = 2
+        enc_alu(ALU_SHL, 0, 0, 1),       # 1  r0 = 4*tx
+        enc_addi(2, 0, 1),               # 2  &y
+        enc_ldg8(2, 0, 2),               # 3  r2 = y_u8
+        enc_ldi(1, 8),                   # 4
+        enc_alu(ALU_SHL, 2, 2, 1),       # 5
+        enc_alu(ALU_SAR, 2, 2, 1),       # 6  r2 = y_s16
+        enc_alu(ALU_ADD, 2, 2, 7),       # 7  r2 = by = y_s16 + cy_bias
+        enc_addi(7, 0, 1),               # 8  r7 free
+        enc_stg8(2, 1, 7),               # 9  BASE1[4*tx + 1] = by
+        enc_ldi(3, 0),                   # 10 r3 = outcode = 0
+        enc_ldi(1, VTX_Y_MIN),           # 11
+        enc_cmp(CMP_LT, 2, 1),           # 12 by < Y_MIN?
+        enc_br(BR_FALSE, 15),            # 13
+        enc_addi(3, 3, 4),               # 14 bit 2 (top)
+        enc_ldi(1, VTX_Y_MAX),           # 15
+        enc_cmp(CMP_LT, 1, 2),           # 16 Y_MAX < by?
+        enc_br(BR_FALSE, 19),            # 17
+        enc_addi(3, 3, 8),               # 18 bit 3 (bottom)
+        enc_ldg8(2, 0, 0),               # 19 r2 = x_u8
+        enc_ldi(1, 8),                   # 20
+        enc_alu(ALU_SHL, 2, 2, 1),       # 21
+        enc_ldi(1, 4),                   # 22
+        enc_alu(ALU_SAR, 2, 2, 1),       # 23 r2 = x_s11_4 (x_s8 * 16)
+        enc_addi(7, 0, 2),               # 24 &z
+        enc_ldg8(7, 0, 7),               # 25 r7 = z_u8
+        enc_ldi(1, 8),                   # 26
+        enc_alu(ALU_SHL, 7, 7, 1),       # 27
+        enc_ldi(1, 4),                   # 28
+        enc_alu(ALU_SAR, 7, 7, 1),       # 29 r7 = z_s11_4 (z_s8 * 16)
+        enc_mul(2, 2, 4, q412=True),     # 30 r2 = x * cos (s11.4)
+        enc_mul(7, 7, 5, q412=True),     # 31 r7 = z * sin (s11.4)
+        enc_alu(ALU_ADD, 2, 2, 7),       # 32 r2 = rx (s11.4)
+        enc_alu(ALU_SAR, 2, 2, 1),       # 33 r2 = rx (r1 == 4)
+        enc_alu(ALU_ADD, 2, 2, 6),       # 34 r2 = bx = rx + cx_bias
+        enc_stg8(2, 1, 0),               # 35 BASE1[4*tx + 0] = bx
+        enc_ldi(1, VTX_X_MIN),           # 36
+        enc_cmp(CMP_LT, 2, 1),           # 37 bx < X_MIN?
+        enc_br(BR_FALSE, 40),            # 38
+        enc_addi(3, 3, 1),               # 39 bit 0 (left)
+        enc_ldi(1, VTX_X_MAX),           # 40
+        enc_cmp(CMP_LT, 1, 2),           # 41 X_MAX < bx?
+        enc_br(BR_FALSE, 44),            # 42
+        enc_addi(3, 3, 2),               # 43 bit 1 (right)
+        enc_addi(1, 0, 3),               # 44 &outcode
+        enc_stg8(3, 1, 1),               # 45 BASE1[4*tx + 3] = outcode
+        enc_exit(),                      # 46
+    ]
+    assert len(p) == 47
+    return p
+
+
+def build_tri_cull_kernel() -> list[int]:
+    """Pass 2 (S5): Cohen-Sutherland 4-plane frustum reject + 2D signed-area backface cull.
+
+    Dispatch: grid = (N_TRIS, 1).
+    BASE0[12*tx + 0..11]: 3 transformed vertices [bx, by, _, outcode] from Pass 1.
+    BASE1[tx]: CULL_VISIBLE (1), CULL_BACKFACE (0), or CULL_FRUSTUM (2).
+    """
+    p = [
+        enc_ldi(7, 12),                  # 0
+        enc_mul(1, 0, 7),                # 1  r1 = 12*tx
+        enc_addi(7, 1, 3),               # 2  &oc0
+        enc_ldg8(2, 0, 7),               # 3  r2 = oc0
+        enc_addi(7, 1, 7),               # 4  &oc1
+        enc_ldg8(3, 0, 7),               # 5  r3 = oc1
+        enc_alu(ALU_AND, 2, 2, 3),       # 6  oc0 & oc1
+        enc_addi(7, 1, 11),              # 7  &oc2
+        enc_ldg8(3, 0, 7),               # 8  r3 = oc2
+        enc_alu(ALU_AND, 2, 2, 3),       # 9  oc_all
+        enc_ldi(3, 0),                   # 10
+        enc_cmp(CMP_NE, 2, 3),           # 11 oc_all != 0?
+        enc_br(BR_TRUE, 36),             # 12 -> FRUSTUM
+        enc_ldg8(2, 0, 1),               # 13 r2 = x0
+        enc_addi(1, 1, 1),               # 14
+        enc_ldg8(3, 0, 1),               # 15 r3 = y0
+        enc_addi(1, 1, 3),               # 16
+        enc_ldg8(4, 0, 1),               # 17 r4 = x1
+        enc_addi(1, 1, 1),               # 18
+        enc_ldg8(5, 0, 1),               # 19 r5 = y1
+        enc_addi(1, 1, 3),               # 20
+        enc_ldg8(6, 0, 1),               # 21 r6 = x2
+        enc_addi(1, 1, 1),               # 22
+        enc_ldg8(7, 0, 1),               # 23 r7 = y2
+        enc_alu(ALU_SUB, 4, 4, 2),       # 24 r4 = dx1 = x1 - x0
+        enc_alu(ALU_SUB, 6, 6, 2),       # 25 r6 = dx2 = x2 - x0
+        enc_alu(ALU_SUB, 5, 5, 3),       # 26 r5 = dy1 = y1 - y0
+        enc_alu(ALU_SUB, 7, 7, 3),       # 27 r7 = dy2 = y2 - y0
+        enc_mul(4, 4, 7),                # 28 r4 = dx1 * dy2
+        enc_mul(5, 5, 6),                # 29 r5 = dy1 * dx2
+        enc_alu(ALU_SUB, 4, 4, 5),       # 30 r4 = cross = dx1*dy2 - dy1*dx2
+        enc_ldi(2, CULL_VISIBLE),        # 31 r2 = 1 (visible)
+        enc_cmp(CMP_LT, 4, 2),           # 32 cross < 1 (signed)?
+        enc_br(BR_FALSE, 37),            # 33 -> STORE (visible)
+        enc_ldi(2, CULL_BACKFACE),       # 34 r2 = 0 (backface)
+        enc_br(BR_ALWAYS, 37),           # 35 -> STORE
+        enc_ldi(2, CULL_FRUSTUM),        # 36 FRUSTUM: r2 = 2
+        enc_stg8(2, 1, 0),               # 37 STORE: BASE1[tx] = r2
+        enc_exit(),                      # 38
+    ]
+    assert len(p) == 39
+    return p
+
+
+def vtx_xform_ref(verts: list[tuple[int, int, int]], cos_q412: int, sin_q412: int,
+                  cx_bias: int = 128, cy_bias: int = 128) -> bytes:
+    """Pure-Python reference for build_vtx_xform_kernel. verts = [(x_s8, y_s8, z_s8), ...]."""
+    out = bytearray()
+    c_s = _s16(cos_q412)
+    s_s = _s16(sin_q412)
+    cx_s = _s16(cx_bias)
+    cy_s = _s16(cy_bias)
+    for x, y, z in verts:
+        xs = _s16(((x & 0xFF) << 8)) >> 4      # s8 * 16 (s11.4)
+        zs = _s16(((z & 0xFF) << 8)) >> 4
+        ys = _s16(((y & 0xFF) << 8)) >> 8
+        rx = _s16((_s16((xs * c_s) >> 12) + _s16((zs * s_s) >> 12))) >> 4
+        bx = _s16(rx + cx_s)
+        by = _s16(ys + cy_s)
+        oc = (1 if bx < VTX_X_MIN else 0) | (2 if bx > VTX_X_MAX else 0) | \
+             (4 if by < VTX_Y_MIN else 0) | (8 if by > VTX_Y_MAX else 0)
+        out += bytes((bx & 0xFF, by & 0xFF, 0, oc))
+    return bytes(out)
+
+
+def tri_cull_ref(xformed: bytes) -> bytes:
+    """Pure-Python reference for build_tri_cull_kernel. xformed = 12 B per triangle."""
+    assert len(xformed) % 12 == 0
+    out = bytearray()
+    for i in range(0, len(xformed), 12):
+        x0, y0, _, oc0 = xformed[i:i + 4]
+        x1, y1, _, oc1 = xformed[i + 4:i + 8]
+        x2, y2, _, oc2 = xformed[i + 8:i + 12]
+        if (oc0 & oc1 & oc2) != 0:
+            out.append(CULL_FRUSTUM)
+        else:
+            cross = _s16(_s16((x1 - x0) * (y2 - y0)) - _s16((y1 - y0) * (x2 - x0)))
+            out.append(CULL_VISIBLE if cross > 0 else CULL_BACKFACE)
+    return bytes(out)
+
+
 def prog_bytes(prog: list[int]) -> bytes:
     """Little-endian 16-bit instruction words (COMP_PDATA load order)."""
     return b"".join((w & 0xFFFF).to_bytes(2, "little") for w in prog)
