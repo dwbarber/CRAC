@@ -24,6 +24,7 @@ lint:
 	@verilator --lint-only -Wall -Wno-PINCONNECTEMPTY --top-module crac_chip_core $(RTL_SRCS) rtl/chip/crac_chip_core.sv && echo "verilator lint: crac_chip_core OK"
 	@iverilog -g2012 -s chip -o build/lint_chip.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip OK"
 	@iverilog -g2012 -s chip_rgb444 -o build/lint_chip_rgb444.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip_rgb444 OK"
+	@iverilog -g2012 -s chip_rgb444 -Pchip_rgb444.STAGE=3 -o build/lint_chip_stage_c.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip_rgb444 STAGE=3 (Stage C) OK"
 	@iverilog -g2012 -s chip_rgb444_bus2 -o build/lint_chip_rgb444_bus2.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip_rgb444_bus2 OK"
 	@yosys -q -p "read_verilog -sv $(RTL_SRCS) rtl/chip/crac_chip_core.sv; hierarchy -check -top crac_chip_core" && echo "yosys parse: crac_chip_core OK"
 	@for st in 3 4 5 6; do \
@@ -93,7 +94,7 @@ reports:
 
 # Test groups: disjoint, together they are the whole suite (tb/pkg/test_test_groups.py checks).
 TEST_FAST   := model/tests tb/pkg tb/sync2 tb/async_fifo tb/raster_div tb/shader tb/feeder tb/geom \
-               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/perf tb/tex_fetch tb/psram_bus2 tb/anim tb/cmdproc tb/croc tb/copy tb/client_mux tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap tb/overlay_csr tb/libcrac
+               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/perf tb/tex_fetch tb/psram_bus2 tb/anim tb/cmdproc tb/croc tb/copy tb/client_mux tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap tb/overlay_csr tb/libcrac tb/csr_irq
 TEST_MEM    := tb/psram_ctrl
 TEST_PIXEL  := tb/display tb/overlay tb/raster tb/fpga_top tb/simframe tb/top_raster tb/top_gpu
 TEST_SYSTEM := tb/core tb/fpga_full tb/rt_frame tb/fw_rt tb/fw_demo tb/croc_real
