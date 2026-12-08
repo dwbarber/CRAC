@@ -1,4 +1,6 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Add-on `addon/01-screendoor`: Screen-Door Transparency (ECE574, WPI)
+
+> **Branch `addon/01-screendoor`:** Adds `SCREENDOOR_EN` (`SCREENDOOR` CSR `0x16C`) screen-door alpha/transparency pattern support in the rasterizer, golden model, and testbenches.
 
 Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
