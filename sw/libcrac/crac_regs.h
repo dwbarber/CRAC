@@ -81,8 +81,8 @@
 #define CRAC_CSR_CP_FENCE         0x314u  /* [31:0]=last completed FENCE value (RO) */
 #define CRAC_CSR_IRQ_EXT_STATUS   0x318u  /* RW1C [0]=fence,[1]=dma,[2]=dispatch,[3]=mac,[4]=rt */
 #define CRAC_CSR_IRQ_EXT_EN       0x31Cu  /* RW [4:0] enable mask */
-#define CRAC_CSR_COPY_CTRL        0x320u  /* [0]=go(W1P),[1]=fill_mode,[2]=busy(RO),[3]=done(W1C) */
-#define CRAC_CSR_COPY_SRC         0x324u  /* 25-bit PSRAM src addr (COPY) or 32-bit pattern (FILL) */
+#define CRAC_CSR_COPY_CTRL        0x320u  /* [0]=go(W1P),[1]=fill_mode,[2]=busy(RO),[3]=done(W1C),[4]=err(W1C),[5]=flash_mode */
+#define CRAC_CSR_COPY_SRC         0x324u  /* 25-bit PSRAM/flash src addr (COPY/FLASH_COPY) or 32-bit pattern (FILL) */
 #define CRAC_CSR_COPY_DST         0x328u  /* 25-bit PSRAM dst addr */
 #define CRAC_CSR_COPY_LEN         0x32Cu  /* [19:0]=byte count */
 #define CRAC_CSR_COMP_CTRL        0x340u  /* [0]=go(W1P),[1]=busy(RO),[2]=done(W1C) */
