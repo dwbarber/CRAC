@@ -55,3 +55,16 @@ def test_chip_stage_b_textured_corners(corner_name):
     want = image.render_v2_frames(img, nframes=1, pads=[(0, False)])[0]
     got = unpack_fb(build / "frame_0.mem")
     assert (got == want).all(), f"{corner_name}: {(got != want).sum()} px differ"
+
+
+def test_chip_rgb444_pads():
+    """Pad-ring RGB444 top (chip_rgb444.sv): 12-bit palette + scanlines verified across all 12 VGA pads."""
+    p = corner("max"); p["DELAY_MODE"] = 0; p["FLASH_INIT"] = "flash.mem"; p["FLASH_QE"] = 1
+    rtl = [REPO / "rtl/pkg/crac_mem_pkg.sv", REPO / "rtl/pkg/crac_pkg.sv"] + sorted(
+        q for q in (REPO / "rtl").rglob("*.sv") if q.parent.name != "pkg"
+    )
+    s = [PSRAM_MODEL / "rtl/aps6404l.v", PSRAM_MODEL / "rtl/qspi_pmod.v", REPO / "tb/models/w25q128.v",
+         REPO / "tb/models/tsmc18_io_stub.v", *rtl, HERE / "tb_chip_rgb444.sv"]
+    run("chip_rgb444_pads", s, "tb_chip_rgb444", "cocotb_chip", parameters=p,
+        includes=[PSRAM_MODEL / "rtl"], test_dir=HERE, env={}, testcase="rgb444_pads",
+        prepare=lambda b: display.write_memh(b"\xff" * 64, str(b / "flash.mem")))

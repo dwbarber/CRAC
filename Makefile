@@ -6,7 +6,7 @@ RTL_SRCS := $(RTL_PKG) $(filter-out $(RTL_PKG),$(shell find rtl -name '*.sv' -no
 # Pad-ring top: TSMC IO cells, simulated with tb/models/tsmc18_io_stub.v
 CHIP_SRCS := $(RTL_SRCS) $(wildcard rtl/chip/*.sv) tb/models/tsmc18_io_stub.v
 # Top modules to lint.
-TOPS     := sync2 display_top psram_ctrl raster_top tex_fetch obj_reg_block obj_walker geom_engine boot_fsm snes_pad spi_csr crac_core crac_top
+TOPS     := sync2 client_mux display_top psram_ctrl raster_top tex_fetch obj_reg_block obj_walker geom_engine boot_fsm snes_pad spi_csr perf_counters anim_ctrl cmd_proc copy_engine compute_lsu compute_core tensor_mac rt_unit obi_to_csr csr_cdc crac_croc_bridge crac_croc_top crac_core crac_top
 FPGA_TOPS := crac_m1_1_top crac_fpga_top top_raster top_gpu
 FPGA_SRCS := $(shell find fpga -name '*.sv' | sort) tb/fpga_stubs/xilinx_stubs.sv
 PY       := python3
@@ -23,6 +23,8 @@ lint:
 	@for t in $(TOPS); do yosys -q -p "read_verilog -sv $(RTL_SRCS); hierarchy -check -top $$t" || exit 1; done && echo "yosys parse OK"
 	@verilator --lint-only -Wall -Wno-PINCONNECTEMPTY --top-module crac_chip_core $(RTL_SRCS) rtl/chip/crac_chip_core.sv && echo "verilator lint: crac_chip_core OK"
 	@iverilog -g2012 -s chip -o build/lint_chip.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip OK"
+	@iverilog -g2012 -s chip_rgb444 -o build/lint_chip_rgb444.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip_rgb444 OK"
+	@iverilog -g2012 -s chip_rgb444_bus2 -o build/lint_chip_rgb444_bus2.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip_rgb444_bus2 OK"
 	@yosys -q -p "read_verilog -sv $(RTL_SRCS) rtl/chip/crac_chip_core.sv; hierarchy -check -top crac_chip_core" && echo "yosys parse: crac_chip_core OK"
 	@for t in $(FPGA_TOPS); do \
 	  verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-DECLFILENAME -Wno-PROCASSINIT -Wno-SYNCASYNCNET --top-module $$t $(RTL_SRCS) $(FPGA_SRCS) || exit 1; \
@@ -84,19 +86,24 @@ reports:
 
 # Test groups: disjoint, together they are the whole suite (tb/pkg/test_test_groups.py checks).
 TEST_FAST   := model/tests tb/pkg tb/sync2 tb/async_fifo tb/raster_div tb/shader tb/feeder tb/geom \
-               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/tex_fetch
+               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/tex_fetch tb/perf tb/psram_bus2 tb/anim tb/cmdproc tb/croc tb/copy tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap
 TEST_MEM    := tb/psram_ctrl
 TEST_PIXEL  := tb/display tb/raster tb/fpga_top tb/simframe tb/top_raster tb/top_gpu
-TEST_SYSTEM := tb/core tb/fpga_full
+TEST_SYSTEM := tb/core tb/fpga_full tb/rt_frame
 TEST_CHIP   := tb/chip tb/vsim
 PYTEST      := $(PY) -m pytest -q -p no:warnings -rfE
 
-.PHONY: test-fast test-mem test-pixel test-system test-chip test-gl
+.PHONY: test-fast test-mem test-pixel test-system test-chip test-gl test-mipmap test-rt-frame rt-frame-png
 test-fast:   ; $(PYTEST) $(TEST_FAST)
 test-mem:    ; $(PYTEST) $(TEST_MEM)
 test-pixel:  ; $(PYTEST) $(TEST_PIXEL)
 test-system: ; $(PYTEST) $(TEST_SYSTEM)
 test-chip:   ; $(PYTEST) $(TEST_CHIP)
+test-mipmap: ; $(PYTEST) tb/mipmap
+test-rt-frame: ; $(PYTEST) tb/rt_frame
+# Golden-model RT demo frame (raygen -> shadow -> shade kernel), 320x240 RGB preview PNG
+RT_FRAME_PNG ?= build/rt_frame/model.png
+rt-frame-png: ; $(PY) scripts/rt_frame.py --out $(RT_FRAME_PNG)
 # gate-level raster (Yosys netlist, ~1 h); the gate-level geometry tests are in test-fast
 test-gl:     ; GL_RASTER=1 $(PYTEST) -k gate_level tb/raster
 
