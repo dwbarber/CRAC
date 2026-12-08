@@ -5,6 +5,8 @@ from cocotb.triggers import FallingEdge, RisingEdge, Timer
 from cracmodel import copy_engine as ce
 from cracmodel.csr import CSR
 
+PSRAM_A = 0x100_0000
+
 
 class MemResponder:
     """Behavioral byte-addressed memory responder matching CRAC mem-port protocol."""
@@ -58,6 +60,8 @@ class MemResponder:
             dut.m_req_ready.value = 0
 
             if we:
+                assert addr >= PSRAM_A, f"write addr 0x{addr:x} missing PSRAM bit 24"
+                off = addr & 0xFFFFFF
                 for i in range(blen):
                     for _ in range(self.rng.randint(0, 1)):
                         dut.m_wready.value = 0
@@ -66,18 +70,19 @@ class MemResponder:
                     dut.m_wready.value = 1
                     dut.m_done.value = 1 if (i == blen - 1) else 0
                     await RisingEdge(dut.clk)
-                    self.mem[addr + i] = int(dut.m_wdata.value) & 0xFF
+                    self.mem[off + i] = int(dut.m_wdata.value) & 0xFF
                     await FallingEdge(dut.clk)
                 dut.m_wready.value = 0
                 dut.m_done.value = 0
             else:
+                off = addr & 0xFFFFFF
                 for i in range(blen):
                     for _ in range(self.rng.randint(0, 1)):
                         dut.m_rvalid.value = 0
                         dut.m_done.value = 0
                         await FallingEdge(dut.clk)
                     dut.m_rvalid.value = 1
-                    dut.m_rdata.value = self.mem[addr + i]
+                    dut.m_rdata.value = self.mem[off + i]
                     dut.m_done.value = 1 if (i == blen - 1) else 0
                     await RisingEdge(dut.clk)
                     await FallingEdge(dut.clk)
@@ -146,8 +151,8 @@ async def copy_zero_len_and_irq_flags(dut):
 
     for fill_mode in (0, 1):
         req_before = resp.req_count
-        await csr_write(dut, CSR["COPY_SRC"], 0xCAFEBABE if fill_mode else 0x1000)
-        await csr_write(dut, CSR["COPY_DST"], 0x2000)
+        await csr_write(dut, CSR["COPY_SRC"], 0xCAFEBABE if fill_mode else (PSRAM_A | 0x1000))
+        await csr_write(dut, CSR["COPY_DST"], PSRAM_A | 0x2000)
         await csr_write(dut, CSR["COPY_LEN"], 0)
         # Launch go=1 with fill_mode
         await FallingEdge(dut.clk)
@@ -197,7 +202,7 @@ async def fill_odd_lengths_and_guards(dut):
         ce.fill_bytes(ref, pat, base, length)
 
         await csr_write(dut, CSR["COPY_SRC"], pat)
-        await csr_write(dut, CSR["COPY_DST"], base)
+        await csr_write(dut, CSR["COPY_DST"], PSRAM_A | base)
         await csr_write(dut, CSR["COPY_LEN"], length)
         await csr_write(dut, CSR["COPY_CTRL"], 0x8 | 0x2 | 0x1)  # W1C + fill + go
         await wait_done_evt(dut)
@@ -249,8 +254,8 @@ async def copy_overlapping_src_dst(dut):
         ref = bytearray(resp.mem)
         ce.copy_bytes(ref, src, dst, length, chunk=32)
 
-        await csr_write(dut, CSR["COPY_SRC"], src)
-        await csr_write(dut, CSR["COPY_DST"], dst)
+        await csr_write(dut, CSR["COPY_SRC"], PSRAM_A | src)
+        await csr_write(dut, CSR["COPY_DST"], PSRAM_A | dst)
         await csr_write(dut, CSR["COPY_LEN"], length)
         await csr_write(dut, CSR["COPY_CTRL"], 0x8 | 0x1)  # W1C + copy + go
         await wait_done_evt(dut)
@@ -284,8 +289,8 @@ async def copy_large_multiburst_and_back_to_back(dut):
     ref = bytearray(resp.mem)
     ce.copy_bytes(ref, src_a, dst_a, len_a)
 
-    await csr_write(dut, CSR["COPY_SRC"], src_a)
-    await csr_write(dut, CSR["COPY_DST"], dst_a)
+    await csr_write(dut, CSR["COPY_SRC"], PSRAM_A | src_a)
+    await csr_write(dut, CSR["COPY_DST"], PSRAM_A | dst_a)
     await csr_write(dut, CSR["COPY_LEN"], len_a)
     await csr_write(dut, CSR["COPY_CTRL"], 0x8 | 0x1)
 
@@ -296,8 +301,8 @@ async def copy_large_multiburst_and_back_to_back(dut):
     await csr_write(dut, CSR["COPY_DST"], 0x0000)
     await csr_write(dut, CSR["COPY_LEN"], 1)
     await csr_write(dut, CSR["COPY_CTRL"], 0x3)  # fill+go while busy
-    assert await csr_read(dut, CSR["COPY_SRC"]) == src_a
-    assert await csr_read(dut, CSR["COPY_DST"]) == dst_a
+    assert await csr_read(dut, CSR["COPY_SRC"]) == (PSRAM_A | src_a)
+    assert await csr_read(dut, CSR["COPY_DST"]) == (PSRAM_A | dst_a)
     assert await csr_read(dut, CSR["COPY_LEN"]) == len_a
 
     await wait_done_evt(dut)
@@ -308,7 +313,7 @@ async def copy_large_multiburst_and_back_to_back(dut):
     dst_b, len_b, pat_b = 0x8000, 2055, 0x89ABCDEF
     ce.fill_bytes(ref, pat_b, dst_b, len_b)
     await csr_write(dut, CSR["COPY_SRC"], pat_b)
-    await csr_write(dut, CSR["COPY_DST"], dst_b)
+    await csr_write(dut, CSR["COPY_DST"], PSRAM_A | dst_b)
     await csr_write(dut, CSR["COPY_LEN"], len_b)
     await csr_write(dut, CSR["COPY_CTRL"], 0x8 | 0x2 | 0x1)
     await wait_done_evt(dut)
@@ -328,8 +333,8 @@ async def copy_large_multiburst_and_back_to_back(dut):
         else:
             ce.copy_bytes(ref, src, dst, length)
             ctrl_val = 0x8 | 0x1
-        await csr_write(dut, CSR["COPY_SRC"], src)
-        await csr_write(dut, CSR["COPY_DST"], dst)
+        await csr_write(dut, CSR["COPY_SRC"], src if kind == "fill" else (PSRAM_A | src))
+        await csr_write(dut, CSR["COPY_DST"], PSRAM_A | dst)
         await csr_write(dut, CSR["COPY_LEN"], length)
         if length == 0:
             await FallingEdge(dut.clk)
