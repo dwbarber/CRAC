@@ -286,8 +286,8 @@ def draw_slide(deck: dict, fonts: dict, i: int, scale: int = 1, hires: bool = Fa
     f_body = _font(fonts, "reg", 10 * sc)
     f_sub_b = _font(fonts, "reg", 9 * sc)
     f_small = _font(fonts, "reg", 8 * sc)
-    f_tbl_h = _font(fonts, "bold", 8.5 * sc)
-    f_tbl = _font(fonts, "reg", 8.5 * sc)
+    f_tbl_h = _font(fonts, "bold", 7.8 * sc)
+    f_tbl = _font(fonts, "reg", 7.8 * sc)
 
     kind = s.get("kind", "static")
     hybrid = bool(s.get("hybrid") or (s.get("model3d") and kind in ("title", "static")))
@@ -350,9 +350,14 @@ def draw_slide(deck: dict, fonts: dict, i: int, scale: int = 1, hires: bool = Fa
     else:
         max_title_w = cw - S(16)
     title_txt = s.get("title", "")
+    # Auto-shrink title font (14 -> 10) so no header title clips next to the section badge
+    t_sz = 14
+    while t_sz > 10 and d.textlength(title_txt, font=_font(fonts, "bold", t_sz * sc)) > max_title_w:
+        t_sz -= 1
+    f_title = _font(fonts, "bold", t_sz * sc)
     while title_txt and d.textlength(title_txt, font=f_title) > max_title_w:
         title_txt = title_txt[:-1]
-    d.text((title_x, S(5)), title_txt, font=f_title, fill=C_WHITE)
+    d.text((title_x, S(5 + (14 - t_sz) * 0.45)), title_txt, font=f_title, fill=C_WHITE)
 
     # Footer bar (y=227..239) — never overlaps default model_box y=33..224
     d.rectangle((0, S(227), cw - 1, ch - 1), fill=C_NAVY)
@@ -685,9 +690,9 @@ def _backdrop_quad_bytes(box: tuple[int, int, int, int], dist_q88: int) -> bytes
         [vx1, vy_bot, vz],
         [vx0, vy_bot, vz],
     ], dtype=float)
-    tris = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int32)
-    # Normal pointing down (0, -1, 0) -> dot < 0 -> I = 46 -> (46*4)>>8 = 0 (index 0 black!)
-    vn = np.array([[0.0, -1.0, 0.0]] * 4, dtype=float)
+    # Winding [[0,2,1],[0,3,2]] gives face normal (0, 0, +1) away from light (Lz < 0) -> dot < 0 -> I=46 -> index 0 (pure black!)
+    tris = np.array([[0, 2, 1], [0, 3, 2]], dtype=np.int32)
+    vn = np.array([[0.0, 0.0, 1.0]] * 4, dtype=float)
     return crac_img.model_bytes(
         (verts, tris, vn), scale=1.0, pal_base=0, ramp_log2=1,
         gouraud=False, dither=False, shader=False, two_sided=True, preserve_winding=True,

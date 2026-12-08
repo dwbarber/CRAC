@@ -19,7 +19,7 @@ lines = [
   "Ryan Ranjitkar & David Barber  |  WPI ECE574 Fall 2026",
   "Wednesday, December 9, 2026  |  AK 232",
 ]
-model3d = { model = "text:CRAC", color = "gold", size = 38, rot = [12, 16], spin = [0, 2], box = [10, 4, 300, 92] }
+model3d = { model = "text:CRAC", color = "gold", size = 40, rot = [6, 250], spin = [0, 1], pdf_frame = 6, box = [10, 4, 300, 92] }
 notes = "Welcome everyone. These slides and the spinning 3D logo are being rendered live by CRAC over VGA."
 
 [[slide]]
@@ -180,12 +180,12 @@ bullets = [
   "Yosys realistic generic kGE [synth]; Basys 3 Vivado 50 MHz [measured]",
 ]
 table = [
-  ["Stage", "Features", "Yosys kGE [synth]", "Basys 3 LUT / WNS [meas]"],
-  ["Base (S0)", "Stage A+B GPU", "97.9 kGE / 7,782 FF", "9,315 LUT / +2.469 ns"],
-  ["Stage C", "+Cache/Mip/Clip/Perf", "119.4 kGE / 9,154 FF", "11,035 LUT / +0.642 ns"],
-  ["Stage D", "+CP/Copy/Croc/1bpp", "135.9 kGE / 10,925 FF", "12,131 LUT / +1.369 ns"],
-  ["Stage E*", "+Compute MT/Tensor", "168.0 kGE / 13,216 FF", "15,569 LUT / +0.884 ns"],
-  ["Stage F", "+HW RT BVH2/Bus2", "205.6+ kGE (bus2)", "19,275 (93%) / +0.527 ns"],
+  ["Stage", "Added Features", "Yosys [synth]", "Basys 3 [meas]"],
+  ["S0 Base", "Stage A+B GPU", "97.9 kGE, 7.8k FF", "9,315 LUT, +2.47ns"],
+  ["S3 (C)", "Cache, Mip, Clip, Perf", "119.4 kGE, 9.2k FF", "11,035 LUT, +0.64ns"],
+  ["S4 (D)", "CP, Copy, Croc, 1bpp", "135.9 kGE, 10.9k FF", "12,131 LUT, +1.37ns"],
+  ["S5 (E*)", "Compute MT, Tensor", "168.0 kGE, 13.2k FF", "15,569 LUT, +0.88ns"],
+  ["S6 (F)", "HW RT BVH2, Bus2", "205.6+ kGE (bus2)", "19,275 (93%), +0.53ns"],
 ]
 hero = "*Stage E is ASIC tapeout target (~168 kGE + ~34 kGE est. Croc)"
 notes = "Note clearly: Yosys kGE is generic realistic gate weight [synth], not TSMC Genus; Basys 3 numbers are real Vivado 50 MHz P&R [measured]. Stage F includes real HW ray tracing!"
