@@ -79,6 +79,10 @@ static inline uint32_t crac_rd(uint32_t off) { return *(volatile uint32_t *)(CRA
 #define CRAC_COMP_GO            (1u << 0)
 #define CRAC_COMP_BUSY          (1u << 1)
 #define CRAC_COMP_DONE          (1u << 2)   /* W1C */
+#define CRAC_COMP_MT            (1u << 3)   /* 2-thread latency hiding (SHADER_MT_EN builds) */
+#ifndef CRAC_COMP_CTRL_EXTRA
+#define CRAC_COMP_CTRL_EXTRA    0u          /* extra COMP_CTRL bits for every dispatch, e.g. CRAC_COMP_MT */
+#endif
 #define CRAC_COMP_MAX_PROG      48u
 
 #define CRAC_MAC_GO             (1u << 0)
