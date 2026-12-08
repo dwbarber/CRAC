@@ -85,7 +85,21 @@ module cmd_proc (
   logic [11:0] csr_a_q;
   logic [31:0] csr_d_q;
   logic [7:0]  idle_mask;
-  logic        evt_fence;
+  logic        need_word;
+  assign need_word = (fb_rd == fb_cnt);
+  logic        rst_pend;      // CP_CTRL rst_ptrs waiting for an in-flight PSRAM burst / internal CSR write
+
+  // rst_ptrs takes effect on the first cycle with no PSRAM burst or internal CSR write in flight, so the
+  // client_mux slot and csr_arb transaction always complete before the FSM is reset.
+  logic rst_wr, in_flight, rst_now;
+  assign rst_wr    = csr_wr && (csr_addr == crac_pkg::CSR_CP_CTRL) && csr_wdata[1];
+  assign in_flight = (st == S_FETCH_REQ) || (st == S_FETCH_DATA) || (st == S_CSR_REQ) || (st == S_CSR_WAIT);
+  assign rst_now   = (rst_wr || rst_pend) && !in_flight;
+
+  // FENCE sets irq_status[0] on the same edge that updates CP_FENCE, so a host that sees the new fence
+  // value and acknowledges the interrupt (W1C) cannot have the bit set again a cycle later.
+  logic fence_now;
+  assign fence_now = !rst_now && (st == S_PAY_DATA) && !need_word && (cur_op == OP_FENCE);
 
   assign cp_busy   = (st != S_IDLE) || (fb_rd != fb_cnt) || (en && (rb_rptr != rb_wptr));
   assign irq_ext   = |(irq_status & irq_en);
@@ -97,8 +111,6 @@ module cmd_proc (
   assign m_req_addr  = rb_base + {9'd0, rptr_m};
   assign m_req_len   = {2'd0, fetch_bytes} - 8'd1;
 
-  logic need_word;
-  assign need_word = (fb_rd == fb_cnt);
 
   logic [3:0] st_after_fetch;
 
@@ -110,35 +122,38 @@ module cmd_proc (
       fence_val <= 32'd0; irq_status <= 5'd0; irq_en <= 5'd0;
       st <= S_IDLE; st_after_fetch <= S_HDR;
       cur_op <= 8'd0; rem_words <= 16'd0; csr_a_q <= 12'd0; csr_d_q <= 32'd0;
-      idle_mask <= 8'd0; evt_fence <= 1'b0;
+      idle_mask <= 8'd0; rst_pend <= 1'b0;
       rx_bcnt <= 5'd0; fb_cnt <= 4'd0; fb_rd <= 4'd0; fetch_bytes <= 6'd0;
       for (int i = 0; i < 8; i++) fbuf[i] <= 32'd0;
     end else begin
-      evt_fence  <= 1'b0;
-      irq_status <= irq_status | {ext_irq_evts, evt_fence};
+      irq_status <= irq_status | {ext_irq_evts, fence_now};
 
       // CSR writes (highest priority on registers)
       if (csr_wr) begin
         case (csr_addr)
           crac_pkg::CSR_CP_CTRL: begin
             en <= csr_wdata[0];
-            if (csr_wdata[1]) begin
-              rb_rptr <= 16'd0; rb_wptr <= 16'd0;
-              fb_cnt  <= 4'd0;  fb_rd   <= 4'd0;
-              err_f   <= 1'b0;  st      <= S_IDLE;
-            end
+            if (csr_wdata[1]) rb_wptr <= 16'd0;
           end
           crac_pkg::CSR_CP_RB_BASE:     rb_base <= csr_wdata[24:0];
           crac_pkg::CSR_CP_RB_SIZE:     rb_size_log2 <= (csr_wdata[4:0] < 5'd6) ? 5'd6 : ((csr_wdata[4:0] > 5'd15) ? 5'd15 : csr_wdata[4:0]);
-          crac_pkg::CSR_CP_RB_WPTR:     rb_wptr <= csr_wdata[15:0];
-          crac_pkg::CSR_IRQ_EXT_STATUS: irq_status <= (irq_status & ~csr_wdata[4:0]) | {ext_irq_evts, evt_fence};
+          crac_pkg::CSR_CP_RB_WPTR:     rb_wptr <= {csr_wdata[15:2], 2'b00};
+          crac_pkg::CSR_IRQ_EXT_STATUS: irq_status <= (irq_status & ~csr_wdata[4:0]) | {ext_irq_evts, fence_now};
           crac_pkg::CSR_IRQ_EXT_EN:     irq_en <= csr_wdata[4:0];
           default: ;
         endcase
       end
 
-      // Command FSM (suppressed on rst_ptrs cycle)
-      if (!(csr_wr && (csr_addr == crac_pkg::CSR_CP_CTRL) && csr_wdata[1])) begin
+      if (rst_wr && in_flight) rst_pend <= 1'b1;
+      if (rst_now) begin
+        rst_pend <= 1'b0;
+        rb_rptr  <= 16'd0;
+        fb_cnt   <= 4'd0;  fb_rd <= 4'd0;
+        err_f    <= 1'b0;  st    <= S_IDLE;
+      end
+
+      // Command FSM (suppressed on the cycle rst_ptrs takes effect)
+      if (!rst_now) begin
         case (st)
           S_IDLE: begin
             if (en) begin
@@ -189,7 +204,7 @@ module cmd_proc (
                 OP_NOP:        st <= (fbuf[fb_rd[2:0]][31:16] == 16'd0) ? S_IDLE : S_SKIP;
                 OP_SET_REG:    st <= (fbuf[fb_rd[2:0]][31:16] >= 16'd2) ? S_PAY_ADDR : S_SKIP;
                 OP_PUSH_WORDS: st <= (fbuf[fb_rd[2:0]][31:16] == 16'd0) ? S_IDLE : S_PAY_DATA;
-                OP_WAIT_VSYNC: st <= S_WAIT_VSYNC;
+                OP_WAIT_VSYNC: st <= S_WAIT_VSYNC;   // payload words (none defined) skipped after
                 OP_WAIT_IDLE:  st <= (fbuf[fb_rd[2:0]][31:16] >= 16'd1) ? S_PAY_DATA : S_IDLE;
                 OP_FENCE:      st <= (fbuf[fb_rd[2:0]][31:16] >= 16'd1) ? S_PAY_DATA : S_IDLE;
                 OP_SWAP: begin
@@ -246,8 +261,7 @@ module cmd_proc (
                 end
                 OP_FENCE: begin
                   fence_val <= fbuf[fb_rd[2:0]];
-                  evt_fence <= 1'b1;
-                  st        <= S_IDLE;
+                  st        <= (rem_words != 16'd1) ? S_SKIP : S_IDLE;
                 end
                 default: st <= S_IDLE;
               endcase
@@ -267,11 +281,11 @@ module cmd_proc (
           end
 
           S_WAIT_VSYNC: begin
-            if (evt_vsync) st <= S_IDLE;
+            if (evt_vsync) st <= (rem_words != 16'd0) ? S_SKIP : S_IDLE;
           end
 
           S_WAIT_IDLE: begin
-            if ((busy_vec & idle_mask[5:0]) == 6'd0) st <= S_IDLE;
+            if ((busy_vec & idle_mask[5:0]) == 6'd0) st <= (rem_words != 16'd0) ? S_SKIP : S_IDLE;
           end
 
           S_SKIP: begin
