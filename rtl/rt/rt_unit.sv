@@ -2,8 +2,13 @@
 // Bit-exact with model/cracmodel/rt_unit.py and Track M formats (.claude/work/reports/models/rt.md).
 // Single shared signed 25x17 multiplier + single 45-bit serial restoring divider + 16-entry stack.
 // Plugs into client_mux slot 5; additive CSRs 0x380..0x394; gated by RT_EN. Yosys 0.33 compliant.
+// RT_FRAME_EN (addon/16b-rt-frame): CTRL[4:3] mode (0 ray buffer, 1 raygen, 2 shadow pass,
+// 3 reserved), CTRL[5] fp_en, [6] rg_any_hit, [7] rg_cull_back, [15:8] ovf_cnt (RO);
+// CSR_RT_CAM_BASE 0x398, CSR_RT_SPAN 0x39C. RT_FRAME_EN=0 compiles all of it out.
 `default_nettype none
-module rt_unit (
+module rt_unit #(
+  parameter bit RT_FRAME_EN = 1'b0
+) (
   input  wire logic        clk,
   input  wire logic        rst_n,
 
@@ -51,7 +56,21 @@ module rt_unit (
     S_FINAL_V    = 5'd16,
     S_HIT_REQ    = 5'd17,
     S_HIT_DATA   = 5'd18,
-    S_DIV_RUN    = 5'd19;
+    S_DIV_RUN    = 5'd19,
+    // RT_FRAME_EN states
+    S_CAM_REQ    = 5'd20,
+    S_CAM_DATA   = 5'd21,
+    S_RG_CALC    = 5'd22,
+    S_SH_HREQ    = 5'd23,
+    S_SH_HDATA   = 5'd24,
+    S_SH_PT      = 5'd25,
+    S_SH_LMAX    = 5'd26,
+    S_SH_DIR     = 5'd27,
+    S_SH_WREQ    = 5'd28,
+    S_SH_WDATA   = 5'd29,
+    S_NEXT_PIX   = 5'd30;
+
+  localparam bit FE = RT_FRAME_EN;
 
   logic [4:0]  st, div_ret_st;
   logic        done_f;
@@ -139,19 +158,87 @@ module rt_unit (
   logic [4:0]  div_cnt;
   logic        div_neg;
 
+  // RT_FRAME_EN state (constant and optimised away when RT_FRAME_EN=0)
+  logic [1:0]         fr_mode;                  // CTRL[4:3]
+  logic               fr_fp_en, fr_rg_any, fr_rg_cull; // CTRL[5], [6], [7]
+  logic [7:0]         ovf_cnt;                  // CTRL[15:8]
+  logic               ovf_ray;
+  logic [24:0]        cam_base, hit_ptr;
+  logic [7:0]         sp_x0h, sp_y0, sp_wh, sp_h; // RT_SPAN
+  logic [9:0]         pix_x;                    // absolute screen x
+  logic [8:0]         pix_y;                    // absolute screen y
+  logic signed [15:0] cam_pos [0:2];
+  logic signed [15:0] cam_blc [0:2];
+  logic signed [15:0] cam_rh  [0:2];
+  logic signed [15:0] cam_rv  [0:2];
+  logic signed [15:0] cam_lt  [0:2];
+  logic [15:0]        cam_tmax;
+  logic [16:0]        sh_m;                     // max |L_c|
+  logic [17:0]        sh_pow2;                  // 2^(17-n)
+  logic signed [16:0] sh_l_q [0:2];             // registered L_c = light_c - P_c from S_SH_LMAX
+
   assign busy = (st != S_IDLE);
 
   always @(*) begin
     case (csr_addr)
-      crac_pkg::CSR_RT_CTRL:     csr_rdata = {t_min_reg, 13'd0, done_f, busy, 1'b0};
+      crac_pkg::CSR_RT_CTRL:     csr_rdata = FE ? {t_min_reg, ovf_cnt, fr_rg_cull, fr_rg_any, fr_fp_en, fr_mode, done_f, busy, 1'b0}
+                                                : {t_min_reg, 13'd0, done_f, busy, 1'b0};
       crac_pkg::CSR_RT_BVH_BASE: csr_rdata = {7'd0, bvh_base};
       crac_pkg::CSR_RT_TRI_BASE: csr_rdata = {7'd0, tri_base};
       crac_pkg::CSR_RT_RAY_BASE: csr_rdata = {7'd0, ray_base};
       crac_pkg::CSR_RT_HIT_BASE: csr_rdata = {7'd0, hit_base};
       crac_pkg::CSR_RT_COUNT:    csr_rdata = {16'd0, ray_count};
+      crac_pkg::CSR_RT_CAM_BASE: csr_rdata = FE ? {7'd0, cam_base} : 32'd0;
+      crac_pkg::CSR_RT_SPAN:     csr_rdata = FE ? {sp_h, sp_wh, sp_y0, sp_x0h} : 32'd0;
       default:                   csr_rdata = 32'd0;
     endcase
   end
+
+  // Frame-mode helper wires (all operands come from flops)
+  logic [10:0] pix_x_end;
+  logic [9:0]  pix_y_end;
+  assign pix_x_end = {2'd0, sp_x0h, 1'b0} + {2'd0, sp_wh, 1'b0};
+  assign pix_y_end = {2'd0, sp_y0} + {2'd0, sp_h};
+
+  // Raygen / shadow axis select from mt_step (0..2 = x, 3..5 = y, 6..8 = z for raygen; 0..2 for shadow)
+  logic [1:0] rg_ax, sh_ax;
+  always @(*) begin
+    if (mt_step < 5'd3)      rg_ax = 2'd0;
+    else if (mt_step < 5'd6) rg_ax = 2'd1;
+    else                     rg_ax = 2'd2;
+    sh_ax = mt_step[1:0];
+  end
+
+  logic signed [15:0] sh_o_c, sh_d_c, sh_lt_c, sh_pos_c;
+  always @(*) begin
+    case (sh_ax)
+      2'd0:    begin sh_o_c = ox; sh_d_c = dx; end
+      2'd1:    begin sh_o_c = oy; sh_d_c = dy; end
+      default: begin sh_o_c = oz; sh_d_c = dz; end
+    endcase
+    sh_lt_c  = (sh_ax == 2'd0) ? cam_lt[0]  : ((sh_ax == 2'd1) ? cam_lt[1]  : cam_lt[2]);
+    sh_pos_c = (sh_ax == 2'd0) ? cam_pos[0] : ((sh_ax == 2'd1) ? cam_pos[1] : cam_pos[2]);
+  end
+
+  // L_c = light_c - P_c (s17) and |L_c|
+  logic signed [16:0] sh_l;
+  logic [16:0]        sh_l_abs;
+  assign sh_l     = {sh_lt_c[15], sh_lt_c} - {sh_o_c[15], sh_o_c};
+  assign sh_l_abs = sh_l[16] ? (17'd0 - sh_l) : sh_l;
+
+  // n = bitlen(sh_m) (0..17)
+  logic [4:0] sh_n;
+  always @(*) begin
+    sh_n = 5'd0;
+    for (int i = 0; i < 17; i++) if (sh_m[i]) sh_n = 5'(i + 1);
+  end
+
+  // from_prim skip: mode 0 (fp_en, ray flags[15:2] = from_prim + 1) or mode 2 (tri_field[14:0])
+  logic [13:0] fp_m0;
+  logic        fp_match;
+  assign fp_m0    = ray_flags[15:2] - 14'd1;
+  assign fp_match = FE && (((fr_mode == 2'd0) && fr_fp_en && (ray_flags[15:2] != 14'd0) && (tri_id == {2'd0, fp_m0})) ||
+                           ((fr_mode == 2'd2) && (tri_id == {1'b0, ray_flags[14:0]})));
 
   // Shared single time-multiplexed signed 25x17 -> 42 multiplier
   logic signed [24:0] mul_a;
@@ -201,9 +288,45 @@ module rt_unit (
         5'd23: begin mul_a = {qz[23], qz}; mul_b = {e2z[15], e2z}; end
         default: ;
       endcase
+    end else if (FE && (st == S_RG_CALC)) begin
+      // acc_c = (blc_c <<< 8) + x*rh_c + y*rv_c
+      case (mt_step)
+        5'd0: begin mul_a = {{9{cam_rh[0][15]}}, cam_rh[0]}; mul_b = {7'd0, pix_x}; end
+        5'd1: begin mul_a = {{9{cam_rv[0][15]}}, cam_rv[0]}; mul_b = {8'd0, pix_y}; end
+        5'd3: begin mul_a = {{9{cam_rh[1][15]}}, cam_rh[1]}; mul_b = {7'd0, pix_x}; end
+        5'd4: begin mul_a = {{9{cam_rv[1][15]}}, cam_rv[1]}; mul_b = {8'd0, pix_y}; end
+        5'd6: begin mul_a = {{9{cam_rh[2][15]}}, cam_rh[2]}; mul_b = {7'd0, pix_x}; end
+        5'd7: begin mul_a = {{9{cam_rv[2][15]}}, cam_rv[2]}; mul_b = {8'd0, pix_y}; end
+        default: ;
+      endcase
+    end else if (FE && (st == S_SH_PT)) begin
+      // t * d_c
+      mul_a = {9'd0, t_max};
+      mul_b = {sh_d_c[15], sh_d_c};
+    end else if (FE && (st == S_SH_DIR)) begin
+      // L_c * 2^(17-n) using sh_l_q registered during S_SH_LMAX
+      mul_a = {7'd0, sh_pow2};
+      mul_b = (sh_ax == 2'd0) ? sh_l_q[0] : ((sh_ax == 2'd1) ? sh_l_q[1] : sh_l_q[2]);
     end
   end
   assign mul_p = mul_a * mul_b;
+
+  // Raygen accumulate: first product of an axis adds blc_c <<< 8, second adds p_acc
+  logic signed [15:0] rg_blc_c;
+  logic signed [31:0] rg_base, rg_sum;
+  logic signed [23:0] rg_sh;
+  logic signed [15:0] rg_d;
+  assign rg_blc_c = (rg_ax == 2'd0) ? cam_blc[0] : ((rg_ax == 2'd1) ? cam_blc[1] : cam_blc[2]);
+  assign rg_base  = (mt_step == 5'd0 || mt_step == 5'd3 || mt_step == 5'd6) ? {{8{rg_blc_c[15]}}, rg_blc_c, 8'd0} : p_acc;
+  assign rg_sum   = rg_base + mul_p[31:0];
+  assign rg_sh    = p_acc[31:8];
+  assign rg_d     = (rg_sh < -24'sd16384) ? -16'sd16384 : ((rg_sh > 24'sd16384) ? 16'sd16384 : rg_sh[15:0]);
+
+  // Shadow hit point: sat_s16(pos_c + ((t * d_c) >>> 14))
+  logic signed [27:0] sh_psum;
+  logic signed [15:0] sh_p;
+  assign sh_psum = mul_p[41:14] + {{12{sh_pos_c[15]}}, sh_pos_c};
+  assign sh_p    = (sh_psum < -28'sd32768) ? -16'sd32768 : ((sh_psum > 28'sd32767) ? 16'sd32767 : sh_psum[15:0]);
 
   // Slab product scaled >>> 10 and clamped to [-65536, 65535]
   logic signed [31:0] slab_sh;
@@ -230,14 +353,20 @@ module rt_unit (
       S_RAY_REQ:  begin m_req_valid = 1'b1; m_req_we = 1'b0; m_req_addr = ray_base + {5'd0, ray_idx, 4'd0};     m_req_len = 8'd15; end
       S_NODE_REQ: begin m_req_valid = 1'b1; m_req_we = 1'b0; m_req_addr = bvh_base + {8'd0, cur_node, 5'd0};    m_req_len = 8'd31; end
       S_TRI_REQ:  begin m_req_valid = 1'b1; m_req_we = 1'b0; m_req_addr = tri_base + {cur_tri_idx[19:0], 5'd0}; m_req_len = 8'd19; end
-      S_HIT_REQ:  begin m_req_valid = 1'b1; m_req_we = 1'b1; m_req_addr = hit_base + {6'd0, ray_idx, 3'd0};     m_req_len = 8'd7;  end
+      S_HIT_REQ:  begin m_req_valid = 1'b1; m_req_we = 1'b1;
+                        m_req_addr = (FE && fr_mode != 2'd0) ? hit_ptr : (hit_base + {6'd0, ray_idx, 3'd0}); m_req_len = 8'd7; end
+      S_CAM_REQ:  if (FE) begin m_req_valid = 1'b1; m_req_we = 1'b0; m_req_addr = cam_base;          m_req_len = 8'd31; end
+      S_SH_HREQ:  if (FE) begin m_req_valid = 1'b1; m_req_we = 1'b0; m_req_addr = hit_ptr;           m_req_len = 8'd3;  end
+      S_SH_WREQ:  if (FE) begin m_req_valid = 1'b1; m_req_we = 1'b1; m_req_addr = hit_ptr + 25'd2;   m_req_len = 8'd1;  end
       default: ;
     endcase
   end
 
-  // Hit write bytes
+  // Hit write bytes (shadow pass writes {tri_lo, occ, tri_hi[6:0]})
   always @(*) begin
-    case (io_idx[2:0])
+    if (FE && st == S_SH_WDATA)
+      m_wdata = io_idx[0] ? {best_hit, ray_flags[14:8]} : ray_flags[7:0];
+    else case (io_idx[2:0])
       3'd0: m_wdata = out_t[7:0];
       3'd1: m_wdata = out_t[15:8];
       3'd2: m_wdata = best_tri[7:0];
@@ -338,6 +467,16 @@ module rt_unit (
       div_rem <= 45'd0; div_den <= 44'd1; div_low <= 21'd0; div_q <= 21'd0;
       div_cnt <= 5'd0; div_neg <= 1'b0;
       for (int i = 0; i < 32; i++) io_buf[i] <= 8'd0;
+      fr_mode <= 2'd0; fr_fp_en <= 1'b0; fr_rg_any <= 1'b0; fr_rg_cull <= 1'b0;
+      ovf_cnt <= 8'd0; ovf_ray <= 1'b0;
+      cam_base <= 25'd0; hit_ptr <= 25'd0;
+      sp_x0h <= 8'd0; sp_y0 <= 8'd0; sp_wh <= 8'd0; sp_h <= 8'd0;
+      pix_x <= 10'd0; pix_y <= 9'd0;
+      for (int i = 0; i < 3; i++) begin
+        cam_pos[i] <= 16'sd0; cam_blc[i] <= 16'sd0; cam_rh[i] <= 16'sd0;
+        cam_rv[i]  <= 16'sd0; cam_lt[i]  <= 16'sd0; sh_l_q[i] <= 17'sd0;
+      end
+      cam_tmax <= 16'd0; sh_m <= 17'd0; sh_pow2 <= 18'd0;
     end else begin
       done_evt <= 1'b0;
 
@@ -347,8 +486,23 @@ module rt_unit (
             if (csr_wdata[2]) done_f <= 1'b0;
             if (!busy) begin
               if (csr_wdata[31:16] != 16'd0) t_min_reg <= csr_wdata[31:16];
+              if (FE) begin
+                fr_mode    <= csr_wdata[4:3];
+                fr_fp_en   <= csr_wdata[5];
+                fr_rg_any  <= csr_wdata[6];
+                fr_rg_cull <= csr_wdata[7];
+                if (csr_wdata[0]) ovf_cnt <= 8'd0;
+              end
               if (csr_wdata[0]) begin
-                if (ray_count == 16'd0) begin
+                if (FE && csr_wdata[4:3] != 2'd0) begin
+                  // Mode 3 (reserved) or empty span: immediate done, no memory traffic
+                  if (csr_wdata[4:3] == 2'd3 || sp_wh == 8'd0 || sp_h == 8'd0) begin
+                    done_f   <= 1'b1;
+                    done_evt <= 1'b1;
+                  end else begin
+                    st <= S_CAM_REQ;
+                  end
+                end else if (ray_count == 16'd0) begin
                   done_f   <= 1'b1;
                   done_evt <= 1'b1;
                 end else begin
@@ -363,6 +517,11 @@ module rt_unit (
           crac_pkg::CSR_RT_RAY_BASE: if (!busy) ray_base <= csr_wdata[24:0];
           crac_pkg::CSR_RT_HIT_BASE: if (!busy) hit_base <= csr_wdata[24:0];
           crac_pkg::CSR_RT_COUNT:    if (!busy) ray_count <= csr_wdata[15:0];
+          crac_pkg::CSR_RT_CAM_BASE: if (FE && !busy) cam_base <= csr_wdata[24:0];
+          crac_pkg::CSR_RT_SPAN:     if (FE && !busy) begin
+            sp_x0h <= csr_wdata[7:0];   sp_y0 <= csr_wdata[15:8];
+            sp_wh  <= csr_wdata[23:16]; sp_h  <= csr_wdata[31:24];
+          end
           default: ;
         endcase
       end
@@ -461,7 +620,13 @@ module rt_unit (
         // 3. Pop BVH node from traversal stack
         S_POP: begin
           if (stk_sp == 5'd0) begin
-            if (!best_hit) begin
+            if (FE) begin
+              if (ovf_ray && ovf_cnt != 8'hFF) ovf_cnt <= ovf_cnt + 8'd1;
+              ovf_ray <= 1'b0;
+            end
+            if (FE && fr_mode == 2'd2) begin
+              st <= S_SH_WREQ; // shadow pass: occluded = best_hit, no u/v divides
+            end else if (!best_hit) begin
               out_t    <= 16'hFFFF;
               best_tri <= 16'hFFFF;
               out_u    <= 16'd0;
@@ -583,18 +748,24 @@ module rt_unit (
               stk_node[stk_sp[3:0] + 4'd1]   <= nd_ra[11:0];
               stk_tn[stk_sp[3:0] + 4'd1]     <= nd_tna;
               stk_sp                         <= stk_sp + 5'd2;
+            end else if (FE) begin
+              ovf_ray <= 1'b1;
             end
           end else if (nd_hb && !nd_rb[31]) begin
             if (stk_sp < 5'd16) begin
               stk_node[stk_sp[3:0]] <= nd_rb[11:0];
               stk_tn[stk_sp[3:0]]   <= nd_tnb;
               stk_sp                <= stk_sp + 5'd1;
+            end else if (FE) begin
+              ovf_ray <= 1'b1;
             end
           end else if (nd_ha && !nd_ra[31]) begin
             if (stk_sp < 5'd16) begin
               stk_node[stk_sp[3:0]] <= nd_ra[11:0];
               stk_tn[stk_sp[3:0]]   <= nd_tna;
               stk_sp                <= stk_sp + 5'd1;
+            end else if (FE) begin
+              ovf_ray <= 1'b1;
             end
           end
 
@@ -663,7 +834,9 @@ module rt_unit (
         end
 
         // 9. 24-cycle shared-multiplier Moller-Trumbore
-        S_MT_CALC: begin
+        S_MT_CALC: if (FE && mt_step == 5'd0 && fp_match) begin
+          st <= S_LEAF_NEXT; // from_prim: skip this triangle before MT
+        end else begin
           case (mt_step)
             5'd0, 5'd2, 5'd4, 5'd6, 5'd8, 5'd10: p_acc <= mul_p[31:0];
             5'd1:  px <= cross_diff[30:7];
@@ -766,7 +939,9 @@ module rt_unit (
         S_HIT_DATA: begin
           if (m_wready) io_idx <= io_idx + 5'd1;
           if (m_done) begin
-            if (ray_idx + 16'd1 >= ray_count) begin
+            if (FE && fr_mode != 2'd0) begin
+              st <= S_NEXT_PIX;
+            end else if (ray_idx + 16'd1 >= ray_count) begin
               done_f   <= 1'b1;
               done_evt <= 1'b1;
               st       <= S_IDLE;
@@ -774,6 +949,169 @@ module rt_unit (
               ray_idx <= ray_idx + 16'd1;
               st      <= S_RAY_REQ;
             end
+          end
+        end
+
+        // ---- RT_FRAME_EN: modes 1 (raygen) and 2 (shadow pass) ----
+        // F1. Fetch the 32 B camera record once per go
+        S_CAM_REQ: if (FE && m_req_ready) begin io_idx <= 5'd0; st <= S_CAM_DATA; end
+        S_CAM_DATA: if (FE) begin
+          if (m_rvalid) begin
+            io_buf[io_idx] <= m_rdata;
+            io_idx         <= io_idx + 5'd1;
+          end
+          if (m_done) begin
+            for (int k = 0; k < 3; k++) begin
+              cam_pos[k] <= $signed({io_buf[k*2 + 1],      io_buf[k*2]});
+              cam_blc[k] <= $signed({io_buf[6 + k*2 + 1],  io_buf[6 + k*2]});
+              cam_rh[k]  <= $signed({io_buf[12 + k*2 + 1], io_buf[12 + k*2]});
+              cam_rv[k]  <= $signed({io_buf[18 + k*2 + 1], io_buf[18 + k*2]});
+              cam_lt[k]  <= $signed({io_buf[24 + k*2 + 1], io_buf[24 + k*2]});
+            end
+            cam_tmax <= {(m_rvalid ? m_rdata : io_buf[31]), io_buf[30]};
+            pix_x    <= {1'b0, sp_x0h, 1'b0};
+            pix_y    <= {1'b0, sp_y0};
+            hit_ptr  <= hit_base;
+            mt_step  <= 5'd0;
+            st       <= (fr_mode == 2'd1) ? S_RG_CALC : S_SH_HREQ;
+          end
+        end
+
+        // F2. Primary direction d_c = clamp((blc_c<<<8 + x*rh_c + y*rv_c) >>> 8, +-16384), 9 clk
+        S_RG_CALC: if (FE) begin
+          if (fr_mode == 2'd2 && mt_step == 5'd0 && ray_flags == 16'hFFFF) begin
+            st <= S_NEXT_PIX; // shadow pass: primary miss, no trace, no write
+          end else begin
+            case (mt_step)
+              5'd0, 5'd1, 5'd3, 5'd4, 5'd6, 5'd7: p_acc <= rg_sum;
+              5'd2: dx <= rg_d;
+              5'd5: dy <= rg_d;
+              5'd8: dz <= rg_d;
+              default: ;
+            endcase
+            if (mt_step == 5'd8) begin
+              mt_step <= 5'd0;
+              if (fr_mode == 2'd1) begin
+                ox        <= cam_pos[0];
+                oy        <= cam_pos[1];
+                oz        <= cam_pos[2];
+                t_max     <= cam_tmax;
+                any_hit   <= fr_rg_any;
+                cull_back <= fr_rg_cull;
+                best_hit  <= 1'b0;
+                best_tri  <= 16'hFFFF;
+                t_best_q  <= {1'b0, cam_tmax, 4'd0};
+                inv_ax    <= 2'd0;
+                d_zero    <= 3'd0;
+                st        <= S_INVD_INIT;
+              end else begin
+                st <= S_SH_PT;
+              end
+            end else begin
+              mt_step <= mt_step + 5'd1;
+            end
+          end
+        end
+
+        // F3. Read t and tri_field (4 B) of the primary hit record
+        S_SH_HREQ: if (FE && m_req_ready) begin io_idx <= 5'd0; st <= S_SH_HDATA; end
+        S_SH_HDATA: if (FE) begin
+          if (m_rvalid) begin
+            io_buf[io_idx] <= m_rdata;
+            io_idx         <= io_idx + 5'd1;
+          end
+          if (m_done) begin
+            t_max     <= {io_buf[1], io_buf[0]};
+            ray_flags <= {(m_rvalid ? m_rdata : io_buf[3]), io_buf[2]};
+            mt_step   <= 5'd0;
+            st        <= S_RG_CALC;
+          end
+        end
+
+        // F4. Hit point P_c = sat_s16(pos_c + ((t * d_c) >>> 14)) into ox..oz, 3 clk
+        S_SH_PT: if (FE) begin
+          case (mt_step[1:0])
+            2'd0:    ox <= sh_p;
+            2'd1:    oy <= sh_p;
+            default: oz <= sh_p;
+          endcase
+          if (mt_step == 5'd2) begin
+            mt_step <= 5'd0;
+            st      <= S_SH_LMAX;
+          end else begin
+            mt_step <= mt_step + 5'd1;
+          end
+        end
+
+        // F5. m = max |light_c - P_c| (3 clk), then n = bitlen(m), 2^(17-n), t_max_s
+        S_SH_LMAX: if (FE) begin
+          if (mt_step == 5'd0) begin
+            sh_l_q[0] <= sh_l;
+            sh_m      <= sh_l_abs;
+            mt_step   <= mt_step + 5'd1;
+          end else if (mt_step != 5'd3) begin
+            if (mt_step == 5'd1) sh_l_q[1] <= sh_l;
+            else                 sh_l_q[2] <= sh_l;
+            if (sh_l_abs > sh_m) sh_m <= sh_l_abs;
+            mt_step <= mt_step + 5'd1;
+          end else begin
+            mt_step  <= 5'd0;
+            sh_pow2  <= 18'd1 << (5'd17 - sh_n);
+            t_best_q <= (sh_n >= 5'd16) ? {1'b0, 16'hFFFF, 4'd0} : {1'b0, 16'd1 << sh_n, 4'd0};
+            if (sh_n == 5'd0) begin
+              best_hit <= 1'b0; // light at P: not occluded, no trace
+              st       <= S_SH_WREQ;
+            end else begin
+              st <= S_SH_DIR;
+            end
+          end
+        end
+
+        // F6. ds_c = (L_c * 2^(17-n)) >>> 3 into dx..dz, then trace (any_hit, no cull, from_prim)
+        S_SH_DIR: if (FE) begin
+          case (mt_step[1:0])
+            2'd0:    dx <= mul_p[18:3];
+            2'd1:    dy <= mul_p[18:3];
+            default: dz <= mul_p[18:3];
+          endcase
+          if (mt_step == 5'd2) begin
+            mt_step   <= 5'd0;
+            any_hit   <= 1'b1;
+            cull_back <= 1'b0;
+            best_hit  <= 1'b0;
+            best_tri  <= 16'hFFFF;
+            inv_ax    <= 2'd0;
+            d_zero    <= 3'd0;
+            st        <= S_INVD_INIT;
+          end else begin
+            mt_step <= mt_step + 5'd1;
+          end
+        end
+
+        // F7. Write {tri_lo, occluded, tri_hi[6:0]} to hit record bytes 2-3
+        S_SH_WREQ: if (FE && m_req_ready) begin io_idx <= 5'd0; st <= S_SH_WDATA; end
+        S_SH_WDATA: if (FE) begin
+          if (m_wready) io_idx <= io_idx + 5'd1;
+          if (m_done)   st     <= S_NEXT_PIX;
+        end
+
+        // F8. Advance the span row-major (x fastest)
+        S_NEXT_PIX: if (FE) begin
+          hit_ptr <= hit_ptr + 25'd8;
+          mt_step <= 5'd0;
+          if ({1'b0, pix_x} + 11'd1 == pix_x_end) begin
+            pix_x <= {1'b0, sp_x0h, 1'b0};
+            if ({1'b0, pix_y} + 10'd1 == pix_y_end) begin
+              done_f   <= 1'b1;
+              done_evt <= 1'b1;
+              st       <= S_IDLE;
+            end else begin
+              pix_y <= pix_y + 9'd1;
+              st    <= (fr_mode == 2'd1) ? S_RG_CALC : S_SH_HREQ;
+            end
+          end else begin
+            pix_x <= pix_x + 10'd1;
+            st    <= (fr_mode == 2'd1) ? S_RG_CALC : S_SH_HREQ;
           end
         end
 

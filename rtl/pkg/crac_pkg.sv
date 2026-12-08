@@ -157,6 +157,9 @@ package crac_pkg;
   localparam logic [11:0] CSR_RT_RAY_BASE    = 12'h38C;  // 25-bit PSRAM ray-in buffer base
   localparam logic [11:0] CSR_RT_HIT_BASE    = 12'h390;  // 25-bit PSRAM hit-out buffer base
   localparam logic [11:0] CSR_RT_COUNT       = 12'h394;  // [15:0]=ray count
+  // RT frame mode (addon/16b-rt-frame, RT_FRAME_EN)
+  localparam logic [11:0] CSR_RT_CAM_BASE    = 12'h398;  // 25-bit PSRAM camera record base (32 B)
+  localparam logic [11:0] CSR_RT_SPAN        = 12'h39C;  // [7:0]=x0/2,[15:8]=y0,[23:16]=w/2,[31:24]=h
   // Mipmap LOD control (addon/16-mipmaps)
   localparam logic [11:0] CSR_MIP_CTRL       = 12'h3A0;  // [0]=mip_en,[2:1]=max_lod,[5:3]=lod_bias(s3)
 
