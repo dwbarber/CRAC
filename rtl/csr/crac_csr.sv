@@ -4,7 +4,8 @@
 module crac_csr #(
   parameter bit SCREENDOOR_EN = 1'b0,
   parameter bit PERF_EN       = 1'b0,
-  parameter bit TEX_CACHE_EN  = 1'b0
+  parameter bit TEX_CACHE_EN  = 1'b0,
+  parameter bit ANIM_EN       = 1'b0
 ) (
   input  wire logic        clk,
   input  wire logic        rst_n,
@@ -38,6 +39,10 @@ module crac_csr #(
   output logic [11:0]      perf_addr,
   output logic [31:0]      perf_wdata,
   input  wire logic [31:0] perf_rdata,
+  output logic             anim_wr,
+  output logic [11:0]      anim_addr,
+  output logic [31:0]      anim_wdata,
+  input  wire logic [31:0] anim_rdata,
   output logic             push_valid,
   output logic [31:0]      push_data,
   input  wire logic        push_ready,
@@ -129,6 +134,8 @@ module crac_csr #(
           rmux = shader_prog[addr[4:2]*32 +: 32];
         else if (PERF_EN && addr >= crac_pkg::CSR_PERF_CTRL && addr <= crac_pkg::CSR_PERF_LINK_P4)
           rmux = perf_rdata;
+        else if (ANIM_EN && addr >= crac_pkg::CSR_ANIM_CTRL && addr <= crac_pkg::CSR_ANIM_TEX_SCROLL)
+          rmux = anim_rdata;
     endcase
   end
 
@@ -156,6 +163,9 @@ module crac_csr #(
   assign perf_wr    = PERF_EN && gnt && we && (addr >= crac_pkg::CSR_PERF_CTRL) && (addr <= crac_pkg::CSR_PERF_LINK_P4);
   assign perf_addr  = addr;
   assign perf_wdata = wdata;
+  assign anim_wr    = ANIM_EN && gnt && we && (addr >= crac_pkg::CSR_ANIM_CTRL) && (addr <= crac_pkg::CSR_ANIM_TEX_SCROLL);
+  assign anim_addr  = addr;
+  assign anim_wdata = wdata;
 
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) begin
@@ -247,6 +257,6 @@ module crac_csr #(
     assign tex_tiled_en = 1'b0;
   end endgenerate
   logic unused_perf;
-  assign unused_perf = ^{perf_rdata};
+  assign unused_perf = ^{perf_rdata, anim_rdata};
 endmodule
 `default_nettype wire

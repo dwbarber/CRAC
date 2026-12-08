@@ -16,6 +16,7 @@ if {$top eq "top_raster"} {
   set srcs [concat $srcs \
     [lsort [glob rtl/common/*.sv rtl/csr/*.sv rtl/psram_ctrl/*.sv rtl/display/*.sv \
                  rtl/raster/*.sv rtl/feeder/*.sv rtl/geom/*.sv rtl/boot/*.sv rtl/pad/*.sv]] \
+    [lsort [glob -nocomplain rtl/compute/*.sv rtl/tensor/*.sv rtl/rt/*.sv]] \
     rtl/crac_core.sv rtl/crac_top.sv \
     [lsort [glob fpga/uart/*.sv fpga/soak/*.sv]] \
     fpga/basys3/clocks.sv fpga/basys3/btn_pulse.sv fpga/basys3/btn_to_snes.sv fpga/basys3/$top.sv]
