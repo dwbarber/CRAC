@@ -33,6 +33,26 @@ This experimental `visual-quality` branch includes the complete multi-object + 4
 | `tools/gen_sin_rom.py` | Regenerates `rtl/geom/sin_rom.sv` from `model/cracmodel/geom.py` |
 | `tools/fetch_third_party.sh` | Fetches optional upstream reference repositories into `third_party/` |
 
+## Chip iterations (STAGE profiles)
+
+`crac_top` takes `STAGE` (`crac_pkg::STAGE_C/D/E/F`); every named stage turns on its features on top of the
+individual `*_EN` parameters and is a superset of the previous one. `STAGE = 0` (default) changes nothing.
+The tops pass it through: `crac_chip_core`, `chip_rgb444`, `chip_rgb444_bus2`, `crac_croc_top` and the
+Basys 3 `top_gpu` (`make bit TOP=top_gpu STAGE=3`). `make lint` checks every stage.
+
+### Stage C: "Polished pixels" (`STAGE=3`, pad ring `chip_rgb444 #(.STAGE(3))`)
+Same fixed-function GPU with a better image, faster texturing and visibility into performance:
+screen-door transparency (`SCREENDOOR` 0x16C), RGB444 output (+6 pads), perf counters (0x1C0..0x1E4),
+4x4 tiled texture cache (`RASTER_OPT[2]`), per-triangle mipmaps (`MIP_CTRL` 0x3A0) and the animation
+controller.
+
+- Demo: `image.stage_c_scene()`: textured cube, pyramid and chip slab with 4-level mip chains, a receding
+  mipmapped floor (LOD 0..3) and a screen-door glass slab, on the full chip:
+  `pytest tb/vsim/test_chip_vsim.py -k stage_c` (bit-exact with the golden model, 0 underruns; the tiled
+  cache cuts texel stall from 3.76M to 2.15M clocks over two frames, 1.18x raster time [sim]).
+- Area: `crac_chip_core` 112.1 kGE, 8,728 flops (base 97.8 kGE) [synth, Yosys realistic gate set].
+- Basys 3 (`make bit TOP=top_gpu STAGE=3`): 11,035 LUT, 8,627 FF, WNS +0.642 ns at 50 MHz [measured].
+
 ## Simulation & Verification (WSL Ubuntu)
 
 ```bash
