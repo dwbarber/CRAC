@@ -72,9 +72,9 @@ def test_cli(tmp_path, capsys):
     assert crac_mip.main([str(tmp_path / "short.bin")]) == 1
 
 # ---- PSRAM mip chain for the addon/16 mipmap texture unit (tex_fetch MIPMAP_EN=1) ----
-ADDON16 = REPO.parent / "addon-16-mipmaps" / "model" / "cracmodel"
-if not ADDON16.is_dir():
-    ADDON16 = REPO / ".claude" / "worktrees" / "addon-16-mipmaps" / "model" / "cracmodel"
+ADDON16 = REPO / "model" / "cracmodel"                       # branches that already carry addon/16
+if not (ADDON16 / "mipmap.py").is_file():
+    ADDON16 = REPO.parent / "addon-16-mipmaps" / "model" / "cracmodel"   # sibling checkout of addon/16
 
 def _addon16():
     """addon/16 cracmodel loaded as a separate package (cracmodel16) so it does not shadow ours."""
