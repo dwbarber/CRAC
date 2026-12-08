@@ -1,8 +1,8 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Stage C: "Polished Pixels" GPU (ECE574, WPI)
 
-Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
+Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 / 12-bit RGB444 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
-This experimental `visual-quality` branch includes the complete multi-object + 4 bpp textured pipeline plus optional visual-quality enhancements (`4/8/16` hue-shifting ramps, `RASTER_OPT` 2x2 Bayer dither & sub-texel texture jitter, `DISP_OPT` 5/8 scanlines & odd-X `soft_h` horizontal averaging, and 12-bit `RGB444` FPGA palette output). See [docs/OVERVIEW.md](docs/OVERVIEW.md) for the full architecture and CSR map.
+Built on Stage B, **Stage C (`STAGE=3`)** adds visual-quality and performance features: screen-door transparency (`SCREENDOOR`), 12-bit `RGB444` output, performance counters, a 4x4 tiled texture cache (`RASTER_OPT[2]`), per-triangle mipmaps (`MIP_CTRL`), and the animation controller (`ANIM_EN`), alongside optional `visual-quality` enhancements (`4/8/16` hue-shifting ramps, 2x2 Bayer dither, sub-texel texture jitter, 5/8 scanlines, and odd-X `soft_h` horizontal averaging). See [docs/OVERVIEW.md](docs/OVERVIEW.md) for the full architecture and CSR map.
 
 ## Prerequisites
 
