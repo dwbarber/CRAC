@@ -1,4 +1,6 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Add-on `addon/14-rt-unit`: Hardware Ray-Tracing Unit (ECE574, WPI)
+
+> **Branch `addon/14-rt-unit`:** Adds `RT_EN` (`rt_unit`) hardware ray-tracing unit with BVH2 traversal.
 
 Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
