@@ -214,3 +214,30 @@ async def boot_copy_en_0_compat(dut):
     assert int(dut.ram_b_errs.value) == 0
 
     await dump_mem(dut)
+
+
+@cocotb.test(timeout_time=20, timeout_unit="ms")
+async def flash_copy_stage_d_profile(dut):
+    """Verify Stage D profile (STAGE=4, COPY_EN=0) enables boot_fsm flash hand-off for FLASH_COPY."""
+    await reset_and_wait_mem(dut)
+    while not int(dut.boot_done.value):
+        await Timer(5, "us")
+    assert (await host_rw(dut, 0, CSR["BOOT_STATUS"])) == 0x01
+
+    await host_rw(dut, 1, CSR["IRQ_EXT_EN"], 0x2)
+    await host_rw(dut, 1, CSR["COPY_SRC"], 0x001000)
+    await host_rw(dut, 1, CSR["COPY_DST"], 0x1050000)
+    await host_rw(dut, 1, CSR["COPY_LEN"], 16)
+    await host_rw(dut, 1, CSR["COPY_CTRL"], 0x21)
+
+    await wait_dma_irq(dut, max_us=5000)
+    assert (await host_rw(dut, 0, CSR["COPY_CTRL"]) & 0x1C) == 0x08
+    await host_rw(dut, 1, CSR["COPY_CTRL"], 0x8)
+    await host_rw(dut, 1, CSR["IRQ_EXT_STATUS"], 0x2)
+
+    assert int(dut.flash_errs.value) == 0, f"w25q128 errors: {int(dut.flash_errs.value)}"
+    assert int(dut.ram_a_errs.value) == 0, f"RAM A errors: {int(dut.ram_a_errs.value)}"
+    assert int(dut.ram_b_errs.value) == 0, f"RAM B errors: {int(dut.ram_b_errs.value)}"
+    assert int(dut.dbg_underrun.value) == 0, "VGA scanout underrun during Stage D FLASH_COPY!"
+
+    await dump_mem(dut)

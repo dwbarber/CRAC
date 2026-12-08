@@ -3,6 +3,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_flash_copy #(
+  parameter int     STAGE      = 0,
   parameter bit     COPY_EN    = 1'b1,
   parameter bit     FLASH_QE   = 1'b1,
   parameter         FLASH_INIT = "flash.mem",
@@ -48,7 +49,7 @@ module tb_flash_copy #(
   logic [71:0] ids;
 
   crac_top #(
-    .T_PU_US(160), .BOOT_EN(1'b1), .CMDPROC_EN(1'b1), .COPY_EN(COPY_EN),
+    .T_PU_US(160), .BOOT_EN(1'b1), .CMDPROC_EN(1'b1), .COPY_EN(COPY_EN), .STAGE(STAGE),
     .ASSERT_NO_UNDERRUN(1'b1)
   ) dut (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,

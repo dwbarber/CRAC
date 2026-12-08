@@ -131,3 +131,24 @@ def test_boot_copy_en_0_compat():
     )
 
     assert _read_memh(build / "boot_dst.mem", len(boot_payload)) == boot_payload
+
+
+def test_flash_copy_stage_d_profile():
+    flash, boot_payload = _make_flash_image()
+
+    def prep(b: Path):
+        display.write_memh(flash, str(b / "flash.mem"))
+
+    params = corner("max")
+    params.update(DELAY_MODE=0, STAGE=4, COPY_EN=0, FLASH_QE=1, FLASH_INIT="flash.mem")
+    build = run(
+        "flash_copy_stage_d", _flash_srcs(), "tb_flash_copy", "cocotb_flash_copy",
+        parameters=params, includes=[PSRAM_MODEL / "rtl"],
+        test_dir=HERE, prepare=prep, testcase="flash_copy_stage_d_profile",
+    )
+
+    assert _read_memh(build / "boot_dst.mem", len(boot_payload)) == boot_payload
+    want = bytearray(16)
+    ce.flash_copy_bytes(flash, want, 0x1000, 0, 16, flash_quad=True)
+    got = _read_memh(build / "dst_aligned.mem", 16)
+    assert got == bytes(want), "Stage D (STAGE=4, COPY_EN=0) 16 B FLASH_COPY mismatch"
