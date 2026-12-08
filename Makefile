@@ -25,6 +25,8 @@ lint:
 	@iverilog -g2012 -s chip -o build/lint_chip.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip OK"
 	@iverilog -g2012 -s chip_rgb444 -o build/lint_chip_rgb444.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip_rgb444 OK"
 	@iverilog -g2012 -s chip_rgb444 -Pchip_rgb444.STAGE=3 -o build/lint_chip_stage_c.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip_rgb444 STAGE=3 (Stage C) OK"
+	@iverilog -g2012 -s chip_rgb444 -Pchip_rgb444.STAGE=5 -o build/lint_chip_stage_e.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip_rgb444 STAGE=5 (Stage E) OK"
+	@verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-ASSIGNIN -Wno-TIMESCALEMOD -GSTAGE=5 --top-module chip_rgb444 $(CHIP_SRCS) && echo "verilator lint (pad ring + stubs): chip_rgb444 STAGE=5 (Stage E) OK"
 	@iverilog -g2012 -s chip_rgb444_bus2 -o build/lint_chip_rgb444_bus2.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip_rgb444_bus2 OK"
 	@iverilog -g2012 -s chip_rgb444_bus2 -Pchip_rgb444_bus2.STAGE=6 -o build/lint_chip_stage_f.vvp $(CHIP_SRCS) && echo "icarus compile (pad ring + stubs): chip_rgb444_bus2 STAGE=6 (Stage F) OK"
 	@yosys -q -p "read_verilog -sv $(RTL_SRCS) rtl/chip/crac_chip_core.sv; hierarchy -check -top crac_chip_core" && echo "yosys parse: crac_chip_core OK"
