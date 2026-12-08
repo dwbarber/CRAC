@@ -129,6 +129,39 @@ package crac_pkg;
   localparam logic [11:0] CSR_CP_FENCE       = 12'h314;  // [31:0]=last completed FENCE value (RO)
   localparam logic [11:0] CSR_IRQ_EXT_STATUS = 12'h318;  // RW1C [0]=fence,[1]=dma,[2]=dispatch,[3]=mac,[4]=rt
   localparam logic [11:0] CSR_IRQ_EXT_EN     = 12'h31C;  // RW [4:0] enable mask
+  // Copy/fill DMA engine (addon/11-copy-engine)
+  localparam logic [11:0] CSR_COPY_CTRL      = 12'h320;  // [0]=go(W1P),[1]=fill_mode,[2]=busy(RO),[3]=done(W1C)
+  localparam logic [11:0] CSR_COPY_SRC       = 12'h324;  // 25-bit PSRAM src addr (COPY) or 32-bit pattern (FILL)
+  localparam logic [11:0] CSR_COPY_DST       = 12'h328;  // 25-bit PSRAM dst addr
+  localparam logic [11:0] CSR_COPY_LEN       = 12'h32C;  // [19:0]=byte count
+  // Compute dispatcher, LSU & 16-bit kernel core (addon/12-compute)
+  localparam logic [11:0] CSR_COMP_CTRL      = 12'h340;  // [0]=go(W1P),[1]=busy(RO),[2]=done(W1C)
+  localparam logic [11:0] CSR_COMP_GRID      = 12'h344;  // [15:0]=grid_w,[31:16]=grid_h
+  localparam logic [11:0] CSR_COMP_BASE0     = 12'h348;  // 25-bit PSRAM base 0
+  localparam logic [11:0] CSR_COMP_BASE1     = 12'h34C;  // 25-bit PSRAM base 1
+  localparam logic [11:0] CSR_COMP_ARG01     = 12'h350;  // [15:0]=arg0,[31:16]=arg1
+  localparam logic [11:0] CSR_COMP_ARG23     = 12'h354;  // [15:0]=arg2,[31:16]=arg3
+  localparam logic [11:0] CSR_COMP_PIDX      = 12'h358;  // [5:0]=prog write index (auto-inc on PDATA)
+  localparam logic [11:0] CSR_COMP_PDATA     = 12'h35C;  // [15:0]=16-bit instruction write
+  // Tensor streaming int8 MAC unit (addon/13-tensor)
+  localparam logic [11:0] CSR_MAC_CTRL       = 12'h360;  // [0]=go(W1P),[1]=accumulate,[2]=busy(RO),[3]=done(W1C)
+  localparam logic [11:0] CSR_MAC_WBASE      = 12'h364;  // 25-bit PSRAM int8 weight matrix base
+  localparam logic [11:0] CSR_MAC_XBASE      = 12'h368;  // 25-bit PSRAM int8 input vector base
+  localparam logic [11:0] CSR_MAC_YBASE      = 12'h36C;  // 25-bit PSRAM int32 output vector base
+  localparam logic [11:0] CSR_MAC_DIMS       = 12'h370;  // [15:0]=rows,[31:16]=cols (1..64)
+  localparam logic [11:0] CSR_MAC_STRIDE     = 12'h374;  // [15:0]=W row byte stride (0=cols)
+  // Ray-tracing BVH2 + fixed-point MT unit (addon/14-rt-unit)
+  localparam logic [11:0] CSR_RT_CTRL        = 12'h380;  // [0]=go(W1P),[1]=busy(RO),[2]=done(W1C),[31:16]=t_min
+  localparam logic [11:0] CSR_RT_BVH_BASE    = 12'h384;  // 25-bit PSRAM BVH2 node base
+  localparam logic [11:0] CSR_RT_TRI_BASE    = 12'h388;  // 25-bit PSRAM triangle base
+  localparam logic [11:0] CSR_RT_RAY_BASE    = 12'h38C;  // 25-bit PSRAM ray-in buffer base
+  localparam logic [11:0] CSR_RT_HIT_BASE    = 12'h390;  // 25-bit PSRAM hit-out buffer base
+  localparam logic [11:0] CSR_RT_COUNT       = 12'h394;  // [15:0]=ray count
+  // RT frame mode (addon/16b-rt-frame, RT_FRAME_EN)
+  localparam logic [11:0] CSR_RT_CAM_BASE    = 12'h398;  // 25-bit PSRAM camera record base (32 B)
+  localparam logic [11:0] CSR_RT_SPAN        = 12'h39C;  // [7:0]=x0/2,[15:8]=y0,[23:16]=w/2,[31:24]=h
+  // Mipmap LOD control (addon/16-mipmaps)
+  localparam logic [11:0] CSR_MIP_CTRL       = 12'h3A0;  // [0]=mip_en,[2:1]=max_lod,[5:3]=lod_bias(s3)
 
   localparam logic [31:0] CRAC_ID = 32'h4352_4143;       // "CRAC"
 
