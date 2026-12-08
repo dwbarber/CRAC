@@ -97,7 +97,7 @@ package crac_pkg;
   localparam logic [11:0] CSR_ANIM_FLIPBOOK    = 12'h1F4;  // [15:0]=stride_256, [23:16]=nframes, [31:24]=period
   localparam logic [11:0] CSR_ANIM_TEX_SCROLL  = 12'h1F8;  // [7:0]=du(s8), [15:8]=dv(s8), [23:16]=cur_u(RO), [31:24]=cur_v(RO)
   localparam logic [11:0] CSR_PARTNER_BASE   = 12'h200;  // 0x200-0x2FF: geometry/boot/object registers
-  localparam logic [11:0] CSR_GEOM_CTRL      = 12'h200;  // [0] spin_en [1] pad_en
+  localparam logic [11:0] CSR_GEOM_CTRL      = 12'h200;  // [0] spin_en [1] pad_en [2] near_clip_en (NEAR_CLIP_EN=1)
   localparam logic [11:0] CSR_MODEL_BASE     = 12'h204;
   localparam logic [11:0] CSR_NTRI           = 12'h208;
   localparam logic [11:0] CSR_DIST           = 12'h20C;  // Q8.8
@@ -107,6 +107,7 @@ package crac_pkg;
   localparam logic [11:0] CSR_GEOM_STAT      = 12'h21C;  // RO {rejected, emitted}
   localparam logic [11:0] CSR_GEOM_CYCLES    = 12'h220;  // RO
   localparam logic [11:0] CSR_BOOT_STATUS    = 12'h224;  // RO {err[3:0], 3'b0, done}
+  localparam logic [11:0] CSR_GEOM_ZNEAR     = 12'h228;  // Q8.8 near-plane Z (NEAR_CLIP_EN=1, default 0x0100)
   // Multi-object table & texture registers
   localparam logic [11:0] CSR_OBJ_W0         = 12'h240;  // model_base[24:0]
   localparam logic [11:0] CSR_OBJ_W1         = 12'h244;  // {pal_offset[7:0], flags[7:0], 4'b0, ntri[11:0]}

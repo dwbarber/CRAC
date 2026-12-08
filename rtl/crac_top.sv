@@ -27,7 +27,8 @@ module crac_top #(
   parameter bit OVERLAY_EN    = 1'b0,
   parameter int OVL_BPP       = 2,
   parameter bit OVL_REPLAY    = 1'b1,
-  parameter int STAGE         = 0           // crac_pkg::STAGE_NONE/C/D/E/F: chip iteration profile
+  parameter int STAGE         = 0,          // crac_pkg::STAGE_NONE/C/D/E/F: chip iteration profile
+  parameter bit NEAR_CLIP_EN  = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -139,7 +140,8 @@ module crac_top #(
               .TEX_CACHE_EN(P_TEX_CACHE), .PSRAM_BUS2_EN(P_BUS2), .ANIM_EN(P_ANIM),
               .CMDPROC_EN(P_CMDPROC), .COPY_EN(P_COPY), .COMPUTE_EN(P_COMPUTE), .TENSOR_EN(P_TENSOR), .RT_EN(P_RT),
               .SHADER_MT_EN(P_SHADER_MT), .MIPMAP_EN(P_MIPMAP), .RT_FRAME_EN(P_RT_FRAME),
-              .OVERLAY_EN(P_OVERLAY), .OVL_BPP(P_OVL_BPP), .OVL_REPLAY(OVL_REPLAY)) u_core (
+              .OVERLAY_EN(P_OVERLAY), .OVL_BPP(P_OVL_BPP), .OVL_REPLAY(OVL_REPLAY),
+              .NEAR_CLIP_EN(NEAR_CLIP_EN)) u_core (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .csr_req(c_req), .csr_gnt(c_gnt), .csr_we(c_we), .csr_addr(c_addr), .csr_wdata(c_wdata),
     .csr_rvalid(c_rvalid), .csr_rdata(c_rdata), .irq,
