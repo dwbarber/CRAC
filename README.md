@@ -1,4 +1,6 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Add-on `addon/02-rgb444-asic`: RGB444 ASIC Output (ECE574, WPI)
+
+> **Branch `addon/02-rgb444-asic`:** Adds `RGB444` ASIC core parameter and additive 12-bit pad-ring top (`chip_rgb444`, +6 output pads).
 
 Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
