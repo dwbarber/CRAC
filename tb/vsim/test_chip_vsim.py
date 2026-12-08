@@ -265,6 +265,18 @@ def test_chip_stage_b_textured_demo():
     check_frames(build, want, nf)
 
 
+def test_chip_stage_b_tex_showcase():
+    """Texture showcase (tools/tex_demo.py): atlas sub-rectangles, two texture slots, rotated UVs,
+    full-range 0..255.99 UVs, bit-exact on the full chip with no scanout underruns."""
+    nf = 2
+    img = image.tex_showcase_scene()
+    build, lines = sim("b2_tex_showcase", img, [], nf, pad=False, assert_no_underrun=1)
+    assert field(lines, "boot") == "01"
+    assert int(field(lines, "underruns")) == 0
+    want = image.render_v2_frames(img, nframes=nf, pads=[(0, False)] * nf)
+    check_frames(build, want, nf)
+
+
 def test_chip_stage_a_regression_stage_b_off():
     """B3: STAGE_B_EN=0 preserves exact Stage A behavior on v1 cube image."""
     nf = 2

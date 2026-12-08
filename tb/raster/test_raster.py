@@ -182,3 +182,54 @@ def test_raster_gate_level(scene, prog_name):
     want, _ = raster.Renderer(prog=prog, plen=len(prog)).frame(raster.split_frames(words)[0])
     got = unpack_fb(build / "frame_0.mem")
     assert (got == want).all(), f"{scene}: {(got != want).sum()} px differ"
+
+# ---------------------------------------------------------------- textured spans (TEX_EN + tex_fetch)
+SRCS_TEX = [REPO / "rtl/pkg/crac_mem_pkg.sv", *SRCS[:3], REPO / "rtl/raster/tex_fetch.sv", *SRCS[3:]]
+
+def tex_scene(seed, n=90):
+    """Textured triangles: random U/V over the full u8.8 range (incl. 0 and 0xFFFF corners),
+    Z-tested overlaps (failing pixels must not fetch), culling, slivers and off-screen clipping."""
+    rng = random.Random(seed)
+    edge = (0, 1, 0x00FF, 0x0100, 0x7FFF, 0x8000, 0xFEFF, 0xFF00, 0xFFFF)
+    words = []
+    for k in range(n):
+        span = rng.choice((6, 30, 90, 200))
+        cx, cy = rng.uniform(-30, 350), rng.uniform(-30, 270)
+        uv = lambda: rng.choice(edge) if rng.random() < .3 else rng.randrange(65536)
+        vs = [record.Vertex(fixed.s11_4(cx + rng.uniform(-span, span)), fixed.s11_4(cy + rng.uniform(-span, span)),
+                            fixed.u0_16(rng.random()), fixed.u0_8(rng.random()), uv(), uv()) for _ in range(3)]
+        if k % 13 == 0:                                      # sliver
+            vs[2] = record.Vertex(vs[0].x + 1, vs[0].y + 16, vs[2].z, vs[2].i, vs[2].u, vs[2].v)
+        h = record.Header(pal_base=0, ramp_log2=3, gouraud=rng.random() < .5, has_uv=rng.random() < .9,
+                          z_test=rng.random() < .8, z_write=True, dither=rng.random() < .3,
+                          cull_back=rng.random() < .5, shader=True, tri_id=k)
+        words += record.tri_words(h, vs)
+    words.append(record.end_frame_word())
+    return words
+
+@pytest.mark.parametrize("prog_name,jitter,tex_off", [("tex_4bpp_raw", 0, 0x0000),
+                                                      ("tex_4bpp_shade", 0, 0x4F80),
+                                                      ("tex_4bpp_raw", 1, 0x0080)])
+def test_raster_textured(prog_name, jitter, tex_off):
+    """raster_top TEX_EN = 1 + tex_fetch on a slow, jittery texture memory: every textured pixel
+    fetches the right 4 bpp texel (address, nibble, clamp at u/v = 0 and 255, non-zero base,
+    cache hit/miss, Z-failing pixels skipped) bit-exact with the golden model."""
+    prog = shader.STAGE_B_SHADERS[prog_name]
+    words = tex_scene(21 + tex_off)
+    rng = np.random.default_rng(7)
+    texmem = rng.integers(0, 256, 1 << 16, dtype=np.uint8)   # non-periodic: any address slip shows
+    def prep(b):
+        (b / "words.mem").write_text("\n".join(f"{w:08x}" for w in words) + "\n")
+        (b / "tex.mem").write_text("\n".join(f"{x:02x}" for x in texmem) + "\n")
+    build = run(f"raster_tex_{prog_name}_{jitter}_{tex_off:x}", SRCS_TEX, "tb_raster", "cocotb_raster",
+                test_dir=HERE,
+                parameters=dict(NWORDS=len(words), JITTER=3, TEX_EN=1, TEX_OFF=tex_off, TEX_JITTER_EN=jitter,
+                                SHLEN=len(prog), SHPROG=int.from_bytes(prog.ljust(32, b"\0"), "little")),
+                env=dict(NFRAMES=1), prepare=prep)
+    rec = raster.split_frames(words)[0]
+    want, _ = raster.Renderer(prog=prog, plen=len(prog), uv_en=True, tex_mem=texmem.tobytes(),
+                              tex_base=tex_off, tex_jitter=bool(jitter)).frame(rec)
+    got = unpack_fb(build / "frame_0.mem")
+    bad = np.argwhere(got != want)
+    assert bad.size == 0, f"{len(bad)} px differ, first (y,x)={tuple(bad[0])} got {got[tuple(bad[0])]} want {want[tuple(bad[0])]}"
+    assert len(np.unique(want)) >= 12, "texture should show most palette indices"
