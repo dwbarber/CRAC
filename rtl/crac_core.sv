@@ -24,7 +24,8 @@ module crac_core #(
   parameter bit RT_FRAME_EN   = 1'b0,
   parameter bit OVERLAY_EN    = 1'b0,
   parameter int OVL_BPP       = 2,          // overlay plane: 2 bpp (default) or 1 bpp
-  parameter bit OVL_REPLAY    = 1'b1        // 1: replay line register; 0: refetch (OVL_BPP=1 only)
+  parameter bit OVL_REPLAY    = 1'b1,       // 1: replay line register; 0: refetch (OVL_BPP=1 only)
+  parameter bit NEAR_CLIP_EN  = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -474,7 +475,7 @@ module crac_core #(
       .req_valid(w_req_valid), .req_ready(w_req_ready), .req_addr(w_req_addr), .req_len(w_req_len),
       .rdata(m_p2_rdata), .rvalid(w_rvalid), .done(w_done)
     );
-    geom_engine u_geom (.clk(clk_core), .rst_n(rst_core_n), .en(run && !ctrl[1] && geom_sel && !walker_owns),
+    geom_engine #(.NEAR_CLIP_EN(NEAR_CLIP_EN)) u_geom (.clk(clk_core), .rst_n(rst_core_n), .en(run && !ctrl[1] && geom_sel && !walker_owns),
       .busy(geom_busy),
       .obj_en(obj_block_en || walker_owns), .obj_ext_ctrl(walker_owns),
       .obj_start(w_obj_start), .obj_frame_begin(walker_owns ? w_obj_frame_begin : 1'b1), .obj_emit_eof(!walker_owns),
