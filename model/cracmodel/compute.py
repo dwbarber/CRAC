@@ -366,3 +366,64 @@ def build_life_kernel() -> list[int]:
     p.append(enc_exit())                         # 46: EXIT
     assert len(p) <= 48, f"Life kernel {len(p)} > 48"
     return p
+
+
+RT_SHADE_TBL_OFF = 0xF000     # default arg0: shade table offset inside the hit window (base0)
+RT_SHADE_FB_STRIDE = 256      # arg2: framebuffer stride (crac_mem_pkg FB_STRIDE_LOG2 = 8)
+
+
+def build_rt_shade_kernel() -> list[int]:
+    """RT shade kernel (addon/16b spec 3.8): hit records + shade table -> packed 4 bpp FB bytes.
+
+    Dispatch: grid = (w/2, h), one thread per FB byte (pixel pair, even x in the low nibble).
+    base0 = hit window (hits at 0, 8 B per pixel, row-major over the span; table at arg0),
+    base1 = FB + y0*stride + x0/2. Args: arg0 = tbl_off, arg1 = bg (0..15), arg2 = stride, arg3 unused.
+    Palette byte = base0[tbl_off + 2*tri[14:0] + shadow_bit]; a miss (tri_field 0xFFFF) uses bg.
+    """
+    p = [
+        enc_mul(3, 1, 6),                # 0  r3 = ty*stride
+        enc_alu(ALU_ADD, 3, 3, 0),       # 1  r3 = fb_off
+        enc_mul(6, 1, 2),                # 2  r6 = ty*gw
+        enc_alu(ALU_ADD, 6, 6, 0),       # 3  r6 = p (pair index)
+        enc_ldi(7, 4),                   # 4
+        enc_alu(ALU_SHL, 6, 6, 7),       # 5  r6 = 16p
+        enc_addi(6, 6, 2),               # 6  r6 = &tri_lo of pixel A
+        enc_ldi(0, 0),                   # 7  acc = 0
+        enc_ldg8(7, 0, 6),               # 8  LOOP: tri lo
+        enc_addi(2, 6, 1),               # 9
+        enc_ldg8(2, 0, 2),               # 10 tri hi
+        enc_ldi(1, 8),                   # 11
+        enc_alu(ALU_SHL, 2, 2, 1),       # 12
+        enc_alu(ALU_OR, 7, 7, 2),        # 13 r7 = tri16
+        enc_ldi(2, -1),                  # 14 r2 = 0xFFFF
+        enc_cmp(CMP_EQ, 7, 2),           # 15
+        enc_br(BR_TRUE, 24),             # 16 miss -> 24
+        enc_ldi(1, 15),                  # 17
+        enc_alu(ALU_SHR, 2, 7, 1),       # 18 r2 = shadow bit
+        enc_alu(ALU_ADD, 7, 7, 7),       # 19 r7 = 2*tri[14:0]
+        enc_alu(ALU_ADD, 7, 7, 2),       # 20 + s
+        enc_alu(ALU_ADD, 7, 7, 4),       # 21 + tbl_off
+        enc_ldg8(7, 0, 7),               # 22 palette index
+        enc_br(BR_ALWAYS, 25),           # 23
+        enc_addi(7, 5, 0),               # 24 MISS: bg
+        enc_ldi(1, 15),                  # 25 JOIN
+        enc_alu(ALU_AND, 7, 7, 1),       # 26 nibble
+        enc_ldi(1, 4),                   # 27
+        enc_alu(ALU_SHL, 7, 7, 1),       # 28 nib << 4
+        enc_alu(ALU_SHR, 0, 0, 1),       # 29 acc >> 4
+        enc_alu(ALU_OR, 0, 0, 7),        # 30
+        enc_addi(6, 6, 8),               # 31 next record
+        enc_ldi(1, 8),                   # 32
+        enc_alu(ALU_AND, 2, 6, 1),       # 33
+        enc_cmp(CMP_EQ, 2, 1),           # 34 bit3 set -> pixel B pending
+        enc_br(BR_TRUE, 8),              # 35
+        enc_stg8(0, 1, 3),               # 36 FB byte
+        enc_exit(),                      # 37
+    ]
+    assert len(p) == 38
+    return p
+
+
+def prog_bytes(prog: list[int]) -> bytes:
+    """Little-endian 16-bit instruction words (COMP_PDATA load order)."""
+    return b"".join((w & 0xFFFF).to_bytes(2, "little") for w in prog)
