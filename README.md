@@ -1,4 +1,6 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Add-on `addon/05-psram-bus2`: Second QSPI PSRAM Bus (ECE574, WPI)
+
+> **Branch `addon/05-psram-bus2`:** Adds `PSRAM_BUS2_EN` second independent QSPI PSRAM bus (`crac_chip_core_bus2` / `chip_rgb444_bus2`).
 
 Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
