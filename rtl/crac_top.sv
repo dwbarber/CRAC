@@ -22,7 +22,8 @@ module crac_top #(
   parameter bit TENSOR_EN     = 1'b0,
   parameter bit RT_EN         = 1'b0,
   parameter bit SHADER_MT_EN  = 1'b0,
-  parameter bit MIPMAP_EN     = 1'b0
+  parameter bit MIPMAP_EN     = 1'b0,
+  parameter bit RT_FRAME_EN   = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -111,7 +112,7 @@ module crac_top #(
               .SHADER_EN(SHADER_EN), .GEOM_EN(GEOM_EN), .STAGE_B_EN(STAGE_B_EN),
               .PAL_RGB_BITS(PAL_RGB_BITS), .SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN),
               .TEX_CACHE_EN(TEX_CACHE_EN), .PSRAM_BUS2_EN(PSRAM_BUS2_EN), .ANIM_EN(ANIM_EN),
-              .CMDPROC_EN(CMDPROC_EN), .COPY_EN(COPY_EN), .COMPUTE_EN(COMPUTE_EN), .TENSOR_EN(TENSOR_EN), .RT_EN(RT_EN), .SHADER_MT_EN(SHADER_MT_EN), .MIPMAP_EN(MIPMAP_EN)) u_core (
+              .CMDPROC_EN(CMDPROC_EN), .COPY_EN(COPY_EN), .COMPUTE_EN(COMPUTE_EN), .TENSOR_EN(TENSOR_EN), .RT_EN(RT_EN), .SHADER_MT_EN(SHADER_MT_EN), .MIPMAP_EN(MIPMAP_EN), .RT_FRAME_EN(RT_FRAME_EN)) u_core (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .csr_req(c_req), .csr_gnt(c_gnt), .csr_we(c_we), .csr_addr(c_addr), .csr_wdata(c_wdata),
     .csr_rvalid(c_rvalid), .csr_rdata(c_rdata), .irq,
