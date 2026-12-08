@@ -3,7 +3,8 @@
 // and maps the 6 RGB LSBs {R1,R0,G1,G0,B1,B0} onto previously unused pads left_6..11 (+6 active pads).
 `default_nettype none
 module chip_rgb444 #(
-  parameter bit SCREENDOOR_EN = 1'b0
+  parameter bit SCREENDOOR_EN = 1'b0,
+  parameter int STAGE         = 0           // crac_pkg::STAGE_*: 3 = Stage C pad ring
 ) (
   input  wire top_0, top_1, top_2, top_3, top_4, top_5,
   output wire top_6, top_7,
@@ -29,7 +30,7 @@ module chip_rgb444 #(
   logic [3:0]  sd_o, sd_oe, sd_i;
   logic [11:0] rgb;
 
-  crac_chip_core #(.PAL_RGB_BITS(12), .SCREENDOOR_EN(SCREENDOOR_EN)) u_core (
+  crac_chip_core #(.PAL_RGB_BITS(12), .SCREENDOOR_EN(SCREENDOOR_EN), .STAGE(STAGE)) u_core (
     .clk_core, .rst_n, .clk_pix, .scan_mode, .scan_en, .tdi, .tdo, .irq,
     .spi_sck, .spi_cs_n, .spi_mosi, .spi_miso, .pad_latch, .pad_clk, .pad_data,
     .qspi_sck, .qspi_cs_n, .qspi_sd_o(sd_o), .qspi_sd_oe(sd_oe), .qspi_sd_i(sd_i),

@@ -26,7 +26,8 @@ module crac_top #(
   parameter bit RT_FRAME_EN   = 1'b0,
   parameter bit OVERLAY_EN    = 1'b0,
   parameter int OVL_BPP       = 2,
-  parameter bit OVL_REPLAY    = 1'b1
+  parameter bit OVL_REPLAY    = 1'b1,
+  parameter int STAGE         = 0           // crac_pkg::STAGE_NONE/C/D/E/F: chip iteration profile
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -110,13 +111,35 @@ module crac_top #(
   snes_pad #(.HALF(PAD_HALF), .POLL(PAD_POLL)) u_pad (.clk(clk_core), .rst_n(rst_core_n),
     .pad_latch, .pad_clk, .pad_data, .btn(pad_btn), .present(pad_present));
 
+  // Chip iteration profile: each named stage turns on its features on top of the *_EN parameters
+  localparam bit ST_C = (STAGE >= crac_pkg::STAGE_C);
+  localparam bit ST_D = (STAGE >= crac_pkg::STAGE_D);
+  localparam bit ST_E = (STAGE >= crac_pkg::STAGE_E);
+  localparam bit ST_F = (STAGE >= crac_pkg::STAGE_F);
+  localparam bit P_SCREENDOOR = SCREENDOOR_EN | ST_C;
+  localparam bit P_PERF       = PERF_EN       | ST_C;
+  localparam bit P_TEX_CACHE  = TEX_CACHE_EN  | ST_C;
+  localparam bit P_MIPMAP     = MIPMAP_EN     | ST_C;
+  localparam bit P_ANIM       = ANIM_EN       | ST_C;
+  localparam bit P_CMDPROC    = CMDPROC_EN    | ST_D;
+  localparam bit P_COPY       = COPY_EN       | ST_D;
+  localparam bit P_OVERLAY    = OVERLAY_EN    | ST_D;
+  localparam bit P_COMPUTE    = COMPUTE_EN    | ST_E;
+  localparam bit P_SHADER_MT  = SHADER_MT_EN  | ST_E;
+  localparam bit P_TENSOR     = TENSOR_EN     | ST_E;
+  localparam bit P_RT         = RT_EN         | ST_F;
+  localparam bit P_RT_FRAME   = RT_FRAME_EN   | ST_F;
+  localparam bit P_BUS2       = PSRAM_BUS2_EN;  // needs the bus-2 pads: STAGE_F builds use crac_chip_core_bus2
+  localparam int P_OVL_BPP    = ST_F ? 2 : (ST_D ? 1 : OVL_BPP);
+
   // Core GPU
   crac_core #(.F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .ASSERT_NO_UNDERRUN(ASSERT_NO_UNDERRUN),
               .SHADER_EN(SHADER_EN), .GEOM_EN(GEOM_EN), .STAGE_B_EN(STAGE_B_EN),
-              .PAL_RGB_BITS(PAL_RGB_BITS), .SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN),
-              .TEX_CACHE_EN(TEX_CACHE_EN), .PSRAM_BUS2_EN(PSRAM_BUS2_EN), .ANIM_EN(ANIM_EN),
-              .CMDPROC_EN(CMDPROC_EN), .COPY_EN(COPY_EN), .COMPUTE_EN(COMPUTE_EN), .TENSOR_EN(TENSOR_EN), .RT_EN(RT_EN), .SHADER_MT_EN(SHADER_MT_EN), .MIPMAP_EN(MIPMAP_EN), .RT_FRAME_EN(RT_FRAME_EN),
-              .OVERLAY_EN(OVERLAY_EN), .OVL_BPP(OVL_BPP), .OVL_REPLAY(OVL_REPLAY)) u_core (
+              .PAL_RGB_BITS(PAL_RGB_BITS), .SCREENDOOR_EN(P_SCREENDOOR), .PERF_EN(P_PERF),
+              .TEX_CACHE_EN(P_TEX_CACHE), .PSRAM_BUS2_EN(P_BUS2), .ANIM_EN(P_ANIM),
+              .CMDPROC_EN(P_CMDPROC), .COPY_EN(P_COPY), .COMPUTE_EN(P_COMPUTE), .TENSOR_EN(P_TENSOR), .RT_EN(P_RT),
+              .SHADER_MT_EN(P_SHADER_MT), .MIPMAP_EN(P_MIPMAP), .RT_FRAME_EN(P_RT_FRAME),
+              .OVERLAY_EN(P_OVERLAY), .OVL_BPP(P_OVL_BPP), .OVL_REPLAY(OVL_REPLAY)) u_core (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .csr_req(c_req), .csr_gnt(c_gnt), .csr_we(c_we), .csr_addr(c_addr), .csr_wdata(c_wdata),
     .csr_rvalid(c_rvalid), .csr_rdata(c_rdata), .irq,

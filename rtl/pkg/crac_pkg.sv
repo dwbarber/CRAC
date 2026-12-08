@@ -175,6 +175,18 @@ package crac_pkg;
   localparam int SCAN_FIFO_DEPTH = 64;
   localparam int SRC_W = 320, SRC_H = 240, SRC_ROW_BYTES = 160;
 
+  // Chip iteration profiles (crac_top STAGE parameter). STAGE_NONE uses the individual *_EN parameters;
+  // every named stage is a strict superset of the previous one and ORs its features onto those parameters.
+  //   C: screen-door, perf counters, tiled texture cache, mipmaps, animation (RGB444 via PAL_RGB_BITS=12)
+  //   D: C + command processor, copy/fill DMA, 1 bpp overlay (Croc CPU through crac_croc_top)
+  //   E: D + compute, 2-thread compute, tensor MAC
+  //   F: E + RT unit, RT frame mode, 2 bpp overlay (second PSRAM bus: build on crac_chip_core_bus2)
+  localparam int STAGE_NONE = 0;
+  localparam int STAGE_C    = 3;
+  localparam int STAGE_D    = 4;
+  localparam int STAGE_E    = 5;
+  localparam int STAGE_F    = 6;
+
 endpackage
 /* verilator lint_on UNUSEDPARAM */
 
