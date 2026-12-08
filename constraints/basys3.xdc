@@ -67,14 +67,24 @@ set_property -dict { PACKAGE_PIN D17 IOSTANDARD LVCMOS33 } [get_ports {vgaGreen[
 set_property -dict { PACKAGE_PIN P19 IOSTANDARD LVCMOS33 } [get_ports Hsync]
 set_property -dict { PACKAGE_PIN R19 IOSTANDARD LVCMOS33 } [get_ports Vsync]
 
-## Clocks: MMCM outputs (clk_core 50 MHz, clk_pix 25.157 MHz) cross only via gray FIFO / 2FF sync
+## Clocks: MMCM outputs (clk_core 50 MHz, clk_pix 25.157 MHz) cross only via gray FIFO / 2FF sync.
+## Overlay CDC cells (u_ofifo, u_ocfg_sync, u_odrain_sync, u_omiss_sync) share the same filters so
+## OVERLAY_EN=0 builds stay warning-free while OVERLAY_EN=1 constrains all overlay crossings.
 set_clock_groups -asynchronous \
   -group [get_clocks -of_objects [get_pins u_clk/u_mmcm/CLKOUT1]] \
   -group [get_clocks -of_objects [get_pins u_clk/u_mmcm/CLKOUT0]]
-set_max_delay -datapath_only 19.0 -from [get_cells -hier -filter {NAME =~ *u_fifo/wgray_reg*}] \
-  -to [get_cells -hier -filter {NAME =~ *u_fifo/u_w2r/meta_reg*}]
-set_max_delay -datapath_only 19.0 -from [get_cells -hier -filter {NAME =~ *u_fifo/rgray_reg*}] \
-  -to [get_cells -hier -filter {NAME =~ *u_fifo/u_r2w/meta_reg*}]
+set_max_delay -datapath_only 19.0 \
+  -from [get_cells -hier -filter {NAME =~ *u_fifo/wgray_reg* || NAME =~ *u_fifo/wbin_reg* || NAME =~ *u_ofifo/wgray_reg* || NAME =~ *u_ofifo/wbin_reg*}] \
+  -to   [get_cells -hier -filter {NAME =~ *u_fifo/u_w2r/meta_reg* || NAME =~ *u_ofifo/u_w2r/meta_reg*}]
+set_max_delay -datapath_only 19.0 \
+  -from [get_cells -hier -filter {NAME =~ *u_fifo/rgray_reg* || NAME =~ *u_fifo/rbin_reg* || NAME =~ *u_ofifo/rgray_reg* || NAME =~ *u_ofifo/rbin_reg*}] \
+  -to   [get_cells -hier -filter {NAME =~ *u_fifo/u_r2w/meta_reg* || NAME =~ *u_ofifo/u_r2w/meta_reg*}]
+set_max_delay -datapath_only 19.0 \
+  -from [get_clocks -of_objects [get_pins u_clk/u_mmcm/CLKOUT1]] \
+  -to   [get_cells -hier -filter {NAME =~ *u_ctl_sync/meta_reg* || NAME =~ *u_ocfg_sync/meta_reg*}]
+set_max_delay -datapath_only 19.0 \
+  -from [get_clocks -of_objects [get_pins u_clk/u_mmcm/CLKOUT0]] \
+  -to   [get_cells -hier -filter {NAME =~ *u_frame_sync/u_sync/meta_reg* || NAME =~ *u_ur_sync/u_sync/meta_reg* || NAME =~ *u_odrain_sync/meta_reg* || NAME =~ *u_omiss_sync/u_sync/meta_reg*}]
 
 ## QSPI Pmod is timed by sample_dly rather than STA; human I/O and UART are false-path
 set_false_path -to   [get_ports {JB[*]}]

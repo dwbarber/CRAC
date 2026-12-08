@@ -97,6 +97,8 @@ module top_raster #(
     .chunk(7'd16), .wm(7'd48),
     .pal_wr_en(1'b0), .pal_wr_idx(4'd0), .pal_wr_data(6'd0),
     .pal_lo_wr_en(1'b0), .pal_lo_wr_idx(4'd0), .pal_lo_wr_data(6'd0),
+    .ovl_en(1'b0), .ovl_key(2'd0), .ovl_map(16'd0), .ovl_base(18'd0), .ovl_y0(8'd0), .ovl_h(8'd0),
+    .ovl_underrun_evt(), .ovl_frame_on(), .ovl_running(),
     .vsync_evt(evt_vsync), .underrun_count,
     .req_valid(m_valid[0]), .req_ready(m_ready[0]), .req_we(d_we), .req_addr(d_addr), .req_len(d_len),
     .rvalid(m_rvalid[0]), .rdata(m_rdata), .done(m_done[0]),

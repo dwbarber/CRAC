@@ -23,7 +23,13 @@ module pix_out #(
   output logic                    de,
   output logic [PAL_RGB_BITS-1:0] rgb,
   output logic            frame_pulse,
-  output logic            underrun_pulse
+  output logic            underrun_pulse,
+  // Stage-0 timing for an attached overlay plane (read-only taps, no logic)
+  output logic [9:0]      hc_o,
+  output logic [9:0]      vc_o,
+  output logic            active0_o,
+  output logic            armed_o,
+  output logic            drain_o
 );
   localparam int V_ACTIVE = 480, V_FP = 10;
 
@@ -38,6 +44,8 @@ module pix_out #(
   assign need  = armed && active0 && (hc[1:0] == 2'd0);
   assign drain = (vc >= 10'(V_ACTIVE)) && (vc < 10'(V_ACTIVE + V_FP));
   assign fifo_rd_en = !fifo_empty && (need || debt != 8'd0 || drain);
+  assign hc_o = hc; assign vc_o = vc; assign active0_o = active0;
+  assign armed_o = armed; assign drain_o = drain;
 
   logic [7:0] cur_byte;
   logic       cur_valid;
