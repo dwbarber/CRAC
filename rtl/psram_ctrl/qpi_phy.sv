@@ -29,7 +29,7 @@ module qpi_phy (
   output logic             sck,
   output logic [2:0]       cs_n,
   output logic [3:0]       sd_o,
-  output logic [3:0]       sd_oe,
+  (* equivalent_register_removal = "no" *) output logic [3:0] sd_oe,
   input  wire logic [3:0]  sd_i
 );
   localparam logic [2:0] P_CMD = 3'd0, P_ADDR = 3'd1, P_MODE = 3'd2, P_DUMMY = 3'd3,

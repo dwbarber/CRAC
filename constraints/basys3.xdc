@@ -30,26 +30,42 @@ set_property -dict { PACKAGE_PIN U15 IOSTANDARD LVCMOS33 } [get_ports {led[5]}]
 set_property -dict { PACKAGE_PIN U14 IOSTANDARD LVCMOS33 } [get_ports {led[6]}]
 set_property -dict { PACKAGE_PIN V14 IOSTANDARD LVCMOS33 } [get_ports {led[7]}]
 
+## 7-segment display: always-on FPS readout (seg7_fps), common anode, active low
+set_property -dict { PACKAGE_PIN W7 IOSTANDARD LVCMOS33 } [get_ports {seg[0]}]
+set_property -dict { PACKAGE_PIN W6 IOSTANDARD LVCMOS33 } [get_ports {seg[1]}]
+set_property -dict { PACKAGE_PIN U8 IOSTANDARD LVCMOS33 } [get_ports {seg[2]}]
+set_property -dict { PACKAGE_PIN V8 IOSTANDARD LVCMOS33 } [get_ports {seg[3]}]
+set_property -dict { PACKAGE_PIN U5 IOSTANDARD LVCMOS33 } [get_ports {seg[4]}]
+set_property -dict { PACKAGE_PIN V5 IOSTANDARD LVCMOS33 } [get_ports {seg[5]}]
+set_property -dict { PACKAGE_PIN U7 IOSTANDARD LVCMOS33 } [get_ports {seg[6]}]
+set_property -dict { PACKAGE_PIN V7 IOSTANDARD LVCMOS33 } [get_ports dp]
+set_property -dict { PACKAGE_PIN U2 IOSTANDARD LVCMOS33 } [get_ports {an[0]}]
+set_property -dict { PACKAGE_PIN U4 IOSTANDARD LVCMOS33 } [get_ports {an[1]}]
+set_property -dict { PACKAGE_PIN V4 IOSTANDARD LVCMOS33 } [get_ports {an[2]}]
+set_property -dict { PACKAGE_PIN W4 IOSTANDARD LVCMOS33 } [get_ports {an[3]}]
+
 ## USB-UART (1 Mbaud CSR bridge + power-up ID banner)
 set_property -dict { PACKAGE_PIN B18 IOSTANDARD LVCMOS33 } [get_ports RsRx]
 set_property -dict { PACKAGE_PIN A18 IOSTANDARD LVCMOS33 } [get_ports RsTx]
 
 ## Pmod JB: QSPI PSRAM/Flash Pmod (pins 1..4 = JB[0..3], pins 7..10 = JB[4..7])
-set_property -dict { PACKAGE_PIN A14 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 12 } [get_ports {JB[0]}]
-set_property -dict { PACKAGE_PIN A16 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 12 } [get_ports {JB[1]}]
-set_property -dict { PACKAGE_PIN B15 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 12 } [get_ports {JB[2]}]
-set_property -dict { PACKAGE_PIN B16 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 12 } [get_ports {JB[3]}]
-set_property -dict { PACKAGE_PIN A15 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 12 } [get_ports {JB[4]}]
-set_property -dict { PACKAGE_PIN A17 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 12 } [get_ports {JB[5]}]
-set_property -dict { PACKAGE_PIN C15 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 12 } [get_ports {JB[6]}]
-set_property -dict { PACKAGE_PIN C16 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 12 } [get_ports {JB[7]}]
+set_property -dict { PACKAGE_PIN A14 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 8 } [get_ports {JB[0]}]
+set_property -dict { PACKAGE_PIN A16 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 8 } [get_ports {JB[1]}]
+set_property -dict { PACKAGE_PIN B15 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 8 } [get_ports {JB[2]}]
+set_property -dict { PACKAGE_PIN B16 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 8 } [get_ports {JB[3]}]
+set_property -dict { PACKAGE_PIN A15 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 8 } [get_ports {JB[4]}]
+set_property -dict { PACKAGE_PIN A17 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 8 } [get_ports {JB[5]}]
+set_property -dict { PACKAGE_PIN C15 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 8 } [get_ports {JB[6]}]
+set_property -dict { PACKAGE_PIN C16 IOSTANDARD LVCMOS33 SLEW FAST DRIVE 8 } [get_ports {JB[7]}]
 
 ## Keep QSPI PHY I/O flops in the IOBs for deterministic board timing
 set_property IOB TRUE [get_cells -hier -filter {NAME =~ *u_phy/sck_reg}]
 set_property IOB TRUE [get_cells -hier -filter {NAME =~ *u_phy/cs_n_reg*}]
 set_property IOB TRUE [get_cells -hier -filter {NAME =~ *u_phy/sd_o_reg*}]
+set_property IOB TRUE [get_cells -hier -filter {NAME =~ *u_phy/sd_oe*}]
 set_property IOB TRUE [get_cells -hier -filter {NAME =~ *u_phy/in_p_reg*}]
 set_property IOB TRUE [get_cells -hier -filter {NAME =~ *u_phy/in_n_reg*}]
+set_property IOB TRUE [get_ports {JB[1] JB[2] JB[4] JB[5]}]
 
 ## VGA (640x480@60 Hz)
 set_property -dict { PACKAGE_PIN G19 IOSTANDARD LVCMOS33 } [get_ports {vgaRed[0]}]
