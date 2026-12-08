@@ -130,8 +130,8 @@ package crac_pkg;
   localparam logic [11:0] CSR_IRQ_EXT_STATUS = 12'h318;  // RW1C [0]=fence,[1]=dma,[2]=dispatch,[3]=mac,[4]=rt
   localparam logic [11:0] CSR_IRQ_EXT_EN     = 12'h31C;  // RW [4:0] enable mask
   // Copy/fill DMA engine (addon/11-copy-engine)
-  localparam logic [11:0] CSR_COPY_CTRL      = 12'h320;  // [0]=go(W1P),[1]=fill_mode,[2]=busy(RO),[3]=done(W1C)
-  localparam logic [11:0] CSR_COPY_SRC       = 12'h324;  // 25-bit PSRAM src addr (COPY) or 32-bit pattern (FILL)
+  localparam logic [11:0] CSR_COPY_CTRL      = 12'h320;  // [0]=go(W1P),[1]=fill_mode,[2]=busy(RO),[3]=done(W1C),[4]=err(W1C),[5]=flash_mode
+  localparam logic [11:0] CSR_COPY_SRC       = 12'h324;  // 25-bit PSRAM/flash src addr (COPY/FLASH_COPY) or 32-bit pattern (FILL)
   localparam logic [11:0] CSR_COPY_DST       = 12'h328;  // 25-bit PSRAM dst addr
   localparam logic [11:0] CSR_COPY_LEN       = 12'h32C;  // [19:0]=byte count
   // Compute dispatcher, LSU & 16-bit kernel core (addon/12-compute)

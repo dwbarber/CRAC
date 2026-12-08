@@ -46,7 +46,7 @@ module tb_core #(
     .ext_req, .ext_we, .ext_addr, .ext_wdata, .ext_rdata(32'hE07E_0000 | {20'd0, ext_addr}),
     .boot_done(1'b1), .boot_status(8'd0), .pad_btn(12'd0), .pad_present(1'b0), .boot_req_valid(1'b0), .boot_req_ready(b_ready), .boot_req_we(1'b0),
     .boot_req_addr(25'd0), .boot_req_len(8'd0), .boot_wdata(8'd0), .boot_wready(b_wready),
-    .boot_rvalid(b_rvalid), .boot_mdone(b_done), .mem_ready,
+    .boot_rvalid(b_rvalid), .boot_mdone(b_done), .boot_fcopy_req(), .boot_fcopy_ack(1'b0), .mem_ready,
     .p4_req_valid(p4_valid), .p4_req_ready(p4_ready), .p4_req_we(p4_we), .p4_req_addr(p4_addr),
     .p4_req_len(p4_len), .p4_wdata(p4_wdata), .p4_wready(p4_wready), .p4_rvalid(p4_rvalid),
     .p4_done(p4_done), .mem_rdata,
