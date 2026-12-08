@@ -1,4 +1,6 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Add-on `addon/08-cmdproc`: Ring-Buffer Command Processor (ECE574, WPI)
+
+> **Branch `addon/08-cmdproc`:** Adds `CMDPROC_EN` (`cmd_proc`) ring-buffer command processor (default `CP_RB_BASE` `0x103_F000`).
 
 Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
