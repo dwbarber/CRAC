@@ -52,7 +52,7 @@ module tb_simframe #(
   logic [5:0]  rgb;
   logic [71:0] ids;
 
-  crac_core dut (.clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
+  crac_core #(.SCREENDOOR_EN(1'b1)) dut (.clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .csr_req, .csr_gnt, .csr_we, .csr_addr, .csr_wdata, .csr_rvalid, .csr_rdata, .irq(),
     .ext_req(), .ext_we(), .ext_addr(), .ext_wdata(), .ext_rdata(32'd0),
     .boot_done(1'b1), .boot_status(8'd0), .pad_btn(12'd0), .pad_present(1'b0),
@@ -62,6 +62,7 @@ module tb_simframe #(
     .p4_wdata(8'd0), .p4_wready(), .p4_rvalid(), .p4_done(), .mem_rdata(),
     .force_bars(1'b0), .btn_pause(1'b0), .btn_step(1'b0), .btn_next(1'b0),
     .qspi_sck(sck), .qspi_cs_n(cs_n), .qspi_sd_o(sd_o), .qspi_sd_oe(sd_oe), .qspi_sd_i(sd_i),
+    .qspi1_sck(), .qspi1_cs_n(), .qspi1_sd_o(), .qspi1_sd_oe(), .qspi1_sd_i(4'd0),
     .vga_hs_n(hs_n), .vga_vs_n(vs_n), .vga_de(de), .vga_rgb(rgb),
     .dbg_ids(ids), .dbg_frame_done(frame_done), .dbg_underrun(underrun));
 
@@ -81,6 +82,9 @@ module tb_simframe #(
 `endif
 
   `include "fb_dump.svh"
+  int unsigned n_csr_calls = 0, n_csr_accepts = 0;
+  bit verbose;
+  initial verbose = $test$plusargs("VERBOSE");
 
   // ---------------------------------------------------------------- VGA capture
   logic cap_en = 1'b0;
@@ -114,7 +118,6 @@ module tb_simframe #(
     while (!csr_rvalid) @(negedge clk_core);
   endtask
   // Count accepted CSR writes: each csr_write must be exactly one accept (checked at the end).
-  int unsigned n_csr_calls = 0, n_csr_accepts = 0;
   always @(posedge clk_core) if (rst_core_n && csr_req && csr_gnt) n_csr_accepts++;
 
   // ---------------------------------------------------------------- scene -> records
@@ -123,8 +126,6 @@ module tb_simframe #(
   endfunction
 
   int ntri = 0, nwords = 0;
-  bit verbose;
-  initial verbose = $test$plusargs("VERBOSE");
   real        x[3], y[3];      // current triangle (filled by the scene parser)
   logic [7:0] iv[3];
   task automatic push_tri(input logic [3:0] pal, input logic [1:0] ramp, input bit gouraud, input bit dither);
@@ -156,8 +157,9 @@ module tb_simframe #(
   endfunction
 `endif
   int    fd_s, n, timeout_ms, nframes, nx, clear_c, lineno;
-  int    c, i0, i1, i2, ramp, dith;
-  bit    do_backdoor, do_scanout, got_done;
+  int    c, i0, i1, i2, ramp, dith, sd_m, sd_p, sd_rc;
+  bit    do_backdoor, do_scanout, got_done, have_sd;
+  logic [31:0] sd_csr;
   logic [24:0] back_base;
   time   t_render0, t_render1;
 
@@ -178,16 +180,34 @@ module tb_simframe #(
     wait (mem_ready);
     $display("[tb_simframe %0t] mem_ready, ids %h", $time, ids);
 
-    // clear colour first (a 'clear' line may appear anywhere; the first one wins)
+    // first pass: clear colour and optional screendoor CSR (first line of each wins)
     clear_c = -1;
-    while (!$feof(fd_s) && clear_c < 0) begin
+    have_sd = 1'b0;
+    sd_csr  = 32'd0;
+    while (!$feof(fd_s)) begin
       line = `LINE_CLEAR;
       n = $fgets(line, fd_s);
-      if (n > 0 && $sscanf(line, "clear %d", c) == 1) clear_c = c;
+      if (n > 0) begin
+        if (clear_c < 0 && $sscanf(line, "clear %d", c) == 1) clear_c = c;
+        if (!have_sd) begin
+          sd_rc = $sscanf(line, "screendoor 0x%x %d", sd_m, sd_p);
+          if (sd_rc == 0) sd_rc = $sscanf(line, "screendoor 0X%x %d", sd_m, sd_p);
+          if (sd_rc == 0) sd_rc = $sscanf(line, "screendoor %d %d", sd_m, sd_p);
+          if (sd_rc == 2) begin
+            sd_csr  = {11'd0, 1'b1, sd_p[3:0], sd_m[15:0]};
+            have_sd = 1'b1;
+          end else if (sd_rc == 1) begin
+            sd_csr  = {11'd0, 1'b0, 4'd0, sd_m[15:0]};
+            have_sd = 1'b1;
+          end
+        end
+      end
     end
     if (clear_c < 0) clear_c = 0;
     $fclose(fd_s);
     fd_s = $fopen(scene, "r");
+
+    if (have_sd) csr_write(crac_pkg::CSR_SCREENDOOR, sd_csr);
 
     // CTRL: run, scene_owner, scanout_en (scanout modes only), clear_color_en, clear_color,
     // clear_z_en = 0 (Z is not used), clear_z = 0xFF
@@ -202,8 +222,8 @@ module tb_simframe #(
       lineno++;
       kw = `LINE_CLEAR;
       if (n > 0) void'($sscanf(line, "%s", kw));
-      if (first_char(kw) == 8'h00 || first_char(kw) == 8'h23 || kw == "clear") begin
-        // blank, comment or clear line: nothing to push
+      if (first_char(kw) == 8'h00 || first_char(kw) == 8'h23 || kw == "clear" || kw == "screendoor") begin
+        // blank, comment, clear, or screendoor line: nothing to push
       end else if (kw == "gtri") begin
         if ($sscanf(line, "gtri %f %f %f %f %f %f %d %d %d %d %d %d",
                     x[0], y[0], x[1], y[1], x[2], y[2], i0, i1, i2, c, ramp, dith) != 12) begin

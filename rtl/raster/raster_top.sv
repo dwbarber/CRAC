@@ -3,9 +3,11 @@
 // optional Bayer dithering / sub-texel jitter / pixel shader, and bursts Z/color updates to PSRAM.
 `default_nettype none
 module raster_top #(
-  parameter bit SHADER_EN = 1'b1,
-  parameter bit UV_EN     = 1'b0,
-  parameter bit TEX_EN    = 1'b0
+  parameter bit SHADER_EN     = 1'b1,
+  parameter bit UV_EN         = 1'b0,
+  parameter bit TEX_EN        = 1'b0,
+  parameter bit SCREENDOOR_EN = 1'b0,
+  parameter bit MIPMAP_EN     = 1'b0
 ) (
   input  wire logic        clk,
   input  wire logic        rst_n,
@@ -14,6 +16,7 @@ module raster_top #(
   output logic             frame_done,
   output logic             busy,
   output logic             at_hdr,
+  output logic             dbg_sh_active,
   output logic [31:0]      cycles,
   input  wire logic [24:0] back_base,
   input  wire logic [24:0] z_base,
@@ -23,6 +26,8 @@ module raster_top #(
   input  wire logic [7:0]  clear_z,
   input  wire logic        bayer2_en,
   input  wire logic        tex_jitter_en,
+  input  wire logic [20:0] sd_cfg,
+  input  wire logic [5:0]  mip_cfg,
   input  wire logic [255:0] shader_prog,
   input  wire logic [5:0]  shader_len,
   input  wire logic [7:0]  frame_num,
@@ -33,6 +38,7 @@ module raster_top #(
   output logic             tex_req_valid,
   output logic [7:0]       tex_u,
   output logic [7:0]       tex_v,
+  output logic [1:0]       tex_lod,
   input  wire logic        tex_resp_valid,
   input  wire logic [3:0]  tex_data,
   output logic             req_valid,
@@ -246,6 +252,32 @@ module raster_top #(
   assign lvl  = (qs[12:8] > lmax) ? lmax : qs[12:8];
   assign idxp = pal_base + lvl[3:0];
 
+  // ------------------------------------------------------------------ screendoor mask
+  logic [20:0] sd_cfg_i;
+  logic [15:0] sd_mask, keep_c, live_c;
+  logic [3:0]  sd_pal, sd_row4, sd_rot4;
+  logic        sd_match, sd_tri, sd_none, zrd;
+  assign sd_cfg_i = SCREENDOOR_EN ? sd_cfg : 21'd0;
+  assign sd_mask  = sd_cfg_i[15:0];
+  assign sd_pal   = sd_cfg_i[19:16];
+  assign sd_match = sd_cfg_i[20];
+  assign sd_tri   = SCREENDOOR_EN && (sd_mask != 16'd0) && (!sd_match || (pal_base == sd_pal));
+  always @(*) begin
+    case (y[1:0])
+      2'd0:    sd_row4 = sd_mask[3:0];
+      2'd1:    sd_row4 = sd_mask[7:4];
+      2'd2:    sd_row4 = sd_mask[11:8];
+      default: sd_row4 = sd_mask[15:12];
+    endcase
+    case (xl[1:0])
+      2'd0:    sd_rot4 = sd_row4;
+      2'd1:    sd_rot4 = {sd_row4[0], sd_row4[3:1]};
+      2'd2:    sd_rot4 = {sd_row4[1:0], sd_row4[3:2]};
+      default: sd_rot4 = {sd_row4[2:0], sd_row4[3]};
+    endcase
+  end
+  assign keep_c  = sd_tri ? ~{4{sd_rot4}} : 16'hFFFF;
+
   // ------------------------------------------------------------------ span evaluation
   logic [15:0] pass;
   logic [3:0]  pl, pr;
@@ -256,14 +288,19 @@ module raster_top #(
   logic [3:0]  pl_c, pr_c;
   logic        any_c, holes_c;
   always @(*) begin
+    live_c = '0;
     pass_c = '0; any_c = 1'b0; pl_c = 4'd0; pr_c = 4'd0; holes_c = 1'b0;
-    for (int i = 0; i < 16; i++)
-      pass_c[i] = (5'(i) < sw) && (!z_test || (z8n[i] < zold[i]));
+    for (int i = 0; i < 16; i++) begin
+      live_c[i] = (5'(i) < sw) && keep_c[i];
+      pass_c[i] = live_c[i] && (!z_test || (z8n[i] < zold[i]));
+    end
     for (int i = 15; i >= 0; i--) if (pass_c[i]) pl_c = 4'(i);
     for (int i = 0; i < 16; i++)  if (pass_c[i]) begin pr_c = 4'(i); any_c = 1'b1; end
     for (int i = 0; i < 16; i++)
       if (5'(i) >= {1'b0, pl_c} && 5'(i) <= {1'b0, pr_c} && !pass_c[i]) holes_c = 1'b1;
   end
+  assign sd_none = sd_tri && !(|live_c);
+  assign zrd     = z_test || (sd_tri && z_write);
   assign xpl = xl + {5'd0, pl};
 
   // ------------------------------------------------------------------ memory port
@@ -301,11 +338,42 @@ module raster_top #(
   assign tex_u         = UV_EN ? u8n[sh_i] : 8'd0;
   assign tex_v         = UV_EN ? v8n[sh_i] : 8'd0;
   assign tex_req_valid = TEX_EN && tex_span_en && sh_active && tex_need_fetch && pass[sh_i];
+
+  // Per-triangle mipmap LOD selection from UV plane derivatives (1 texel/px = 1<<20)
+  generate if (MIPMAP_EN && UV_EN) begin : g_mip
+    logic [31:0] agxu, agyu, agxv, agyv, rho_u, rho_v, rho;
+    logic [1:0]  raw_lod;
+    logic signed [3:0] biased_lod;
+    assign agxu = gxu[31] ? (-gxu) : gxu;
+    assign agyu = gyu[31] ? (-gyu) : gyu;
+    assign agxv = gxv[31] ? (-gxv) : gxv;
+    assign agyv = gyv[31] ? (-gyv) : gyv;
+    assign rho_u = (agxu > agyu) ? agxu : agyu;
+    assign rho_v = (agxv > agyv) ? agxv : agyv;
+    assign rho   = (rho_u > rho_v) ? rho_u : rho_v;
+    logic unused_rho_lo;
+    assign unused_rho_lo = ^rho[20:0];
+    always @(*) begin
+      if (rho[31:23] != 9'd0) raw_lod = 2'd3;
+      else if (rho[22])       raw_lod = 2'd2;
+      else if (rho[21])       raw_lod = 2'd1;
+      else                    raw_lod = 2'd0;
+      biased_lod = $signed({2'b00, raw_lod}) + $signed({mip_cfg[5], mip_cfg[5:3]});
+      if (!mip_cfg[0])                              tex_lod = 2'd0;
+      else if (biased_lod < 4'sd0)                  tex_lod = 2'd0;
+      else if (biased_lod > $signed({2'b00, mip_cfg[2:1]})) tex_lod = mip_cfg[2:1];
+      else                                          tex_lod = biased_lod[1:0];
+    end
+  end else begin : g_nomip
+    assign tex_lod = 2'd0;
+    logic unused_mip_cfg;
+    assign unused_mip_cfg = ^mip_cfg;
+  end endgenerate
   generate if (SHADER_EN) begin : g_sh
     shader_core u_sh (.clk, .rst_n, .start(sh_go), .prog(shader_prog), .len(shader_len),
       .shade(idxn[sh_i]), .x(8'(xl + {5'd0, sh_i})), .y(y[7:0]), .z8(z8n[sh_i]), .tri_id, .frame(frame_num),
       .u(UV_EN ? u8n[sh_i] : 8'd0), .v(UV_EN ? v8n[sh_i] : 8'd0),
-      .texel(TEX_EN ? sh_texel : 4'd0),
+      .texel(tex_span_en ? sh_texel : 4'd0),            // untextured triangles read 0, never a stale texel
       .busy(sh_busy), .done(sh_done), .color(sh_color));
   end else begin : g_nosh
     assign sh_busy = 1'b0; assign sh_done = 1'b0; assign sh_color = 4'd0;
@@ -321,8 +389,9 @@ module raster_top #(
       if (UV_EN) begin urow <= '0; gxu <= '0; gyu <= '0; vrow <= '0; gxv <= '0; gyv <= '0; end \
       su <= 6'd22; \
     end
-  assign at_hdr   = (st == S_HDR);
-  assign rf_ready = (st == S_HDR) || (st == S_VTX) || (st == S_SKIP);
+  assign at_hdr        = (st == S_HDR);
+  assign dbg_sh_active = sh_active;
+  assign rf_ready      = (st == S_HDR) || (st == S_VTX) || (st == S_SKIP);
   logic [31:0] cyc;
 
   always_ff @(posedge clk or negedge rst_n)
@@ -557,7 +626,9 @@ module raster_top #(
         end
 
         // ------------------------------------------------ span memory ops
-        S_SP_Z: if (z_test) begin
+        S_SP_Z: if (sd_none) begin
+            st <= S_SP_DONE;
+          end else if (zrd) begin
             if (shade_en && !tex_span_en) begin sh_active <= 1'b1; sh_i <= '0; sh_go <= 1'b1; end
             req_valid <= 1'b1; req_we <= 1'b0; req_addr <= zb + {7'd0, y, 9'd0} + {16'd0, xl};
             req_len <= {3'd0, sw - 5'd1}; rd_c <= 1'b0; rcnt <= '0; st <= S_MEM; ret <= S_SP_EVAL;
@@ -609,6 +680,6 @@ module raster_top #(
   `undef RT_UV_NEXT
   logic unused;
   assign unused = ^{ush[7:0], vsh[7:0], anyp, holes, i1[6:4], z16[7:0], qs[7:0], lvl[4], zi[4], d0[10:7],
-                    sh_busy, tex_resp_valid, tex_data};
+                    sh_busy, tex_resp_valid, tex_data, sd_cfg};
 endmodule
 `default_nettype wire

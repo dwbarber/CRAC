@@ -49,6 +49,7 @@ module crac_fpga_top #(
     .req(csr_req), .gnt(csr_gnt), .we(csr_we), .addr(csr_addr), .wdata(csr_wdata),
     .rvalid(csr_rvalid), .rdata(csr_rdata));
 
+  logic [71:0] dbg_ids;   // from crac_top; declared before its first use (Icarus)
   id_banner u_ban (.clk(clk_core), .rst_n(rst_core_n), .start(mem_ready), .quiet(active),
     .jedec(dbg_ids[71:48]), .sr(dbg_ids[47:32]), .ida(dbg_ids[31:16]), .idb(dbg_ids[15:0]), .tx_valid(n_tx_v), .tx_data(n_tx_d), .tx_ready, .busy(banner_busy));
 
@@ -101,7 +102,6 @@ module crac_fpga_top #(
   // ---------------- the chip
   logic        irq, hs_n, vs_n, de, frame_done, underrun, boot_done, pad_latch, pad_clk;
   logic [5:0]  rgb;
-  logic [71:0] dbg_ids;
   crac_top u_core (.clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .host_req(csr_req), .host_gnt(csr_gnt), .host_we(csr_we), .host_addr(csr_addr), .host_wdata(csr_wdata),
     .host_rvalid(csr_rvalid), .host_rdata(csr_rdata), .irq,
@@ -112,6 +112,7 @@ module crac_fpga_top #(
     .p4_done(p4_done), .mem_rdata,
     .force_bars(sw[0]), .btn_pause(paused), .btn_step(p_step), .btn_next(p_next),
     .qspi_sck(sck), .qspi_cs_n(cs_n), .qspi_sd_o(sd_o), .qspi_sd_oe(sd_oe), .qspi_sd_i(sd_i),
+    .qspi1_sck(), .qspi1_cs_n(), .qspi1_sd_o(), .qspi1_sd_oe(), .qspi1_sd_i(4'd0),
     .vga_hs_n(hs_n), .vga_vs_n(vs_n), .vga_de(de), .vga_rgb(rgb),
     .dbg_ids, .dbg_frame_done(frame_done), .dbg_underrun(underrun));
 
