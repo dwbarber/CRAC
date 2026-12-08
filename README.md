@@ -69,6 +69,8 @@ Stage D plus the compute core with 2-thread latency hiding (`COMP_CTRL[3]`) and 
 - Demos: `sw/demos/mandel_zoom_e.c` (Mandelbrot zoom) and `story_e.c` (int8 text generator), with 1 bpp
   captions: `pytest tb/fw_demo -k _e` (both bit-exact; Mandelbrot 1,282,010 core clocks with 2 threads,
   1,378,010 with one [sim]).
+- 2-thread compute resets off (`COMP_CTRL[3]` = 0); firmware sets bit 3 of `COMP_CTRL` (0x340) with or before `GO`
+  while the compute core is idle.
 - Area: `crac_chip_core` 159.9 kGE, 12,786 flops [synth]; about 193 kGE with Croc (est.).
 - Basys 3 (`make bit TOP=top_gpu STAGE=5`): 15,569 LUT, 12,123 FF, 4 DSP, WNS +0.884 ns at 50 MHz [measured].
 
