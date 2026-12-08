@@ -1,9 +1,0 @@
-TOP_LIB=/opt/libraries/tsmc/tsmc18
-STD_CELL_V=$(TOP_LIB)/digital/Front_End/verilog/tcb018gbwp7t_270a/tcb018gbwp7t.v
-STD_CELL_LIB=$(TOP_LIB)/digital/Front_End/timing_power_noise/NLDM/tcb018gbwp7t_270a/tcb018gbwp7ttc.lib
-STD_CELL_GDS=$(TOP_LIB)/digital/Back_End/gds/tcb018gbwp7t_270a/tcb018gbwp7t.gds
-STD_CELL_SPI=$(TOP_LIB)/digital/Back_End/spice/tcb018gbwp7t_270a/tcb018gbwp7t_270a.spi
-CELL_LEF=$(TOP_LIB)/digital/Back_End/lef/tcb018gbwp7t_270a/lef/tcb018gbwp7t_6lm.lef
-QRC=$(TOP_LIB)/Cadence/RC_extraction/cm018g_1p6m_4x1u_mim5_40k_typical/qrcTechFile
-CHIPCLK_NS=5
-	

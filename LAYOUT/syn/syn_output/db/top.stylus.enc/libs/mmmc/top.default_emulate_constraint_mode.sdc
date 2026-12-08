@@ -1,1 +1,0 @@
-/home/dwbarber/lab2/lab-2-dwbarber/LAYOUT/syn/syn_output/db/top.default_emulate_constraint_mode.sdc
