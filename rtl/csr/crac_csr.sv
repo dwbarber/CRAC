@@ -3,7 +3,9 @@
 `default_nettype none
 module crac_csr #(
   parameter bit SCREENDOOR_EN = 1'b0,
-  parameter bit PERF_EN       = 1'b0
+  parameter bit PERF_EN       = 1'b0,
+  parameter bit TEX_CACHE_EN  = 1'b0,
+  parameter bit ANIM_EN       = 1'b0
 ) (
   input  wire logic        clk,
   input  wire logic        rst_n,
@@ -30,12 +32,17 @@ module crac_csr #(
   output logic [3:0]       pal_lo_wr_idx,
   output logic [5:0]       pal_lo_wr_data,
   output logic [1:0]       raster_opt,
+  output logic             tex_tiled_en,
   output logic [1:0]       disp_opt,
   output logic [20:0]      screendoor,
   output logic             perf_wr,
   output logic [11:0]      perf_addr,
   output logic [31:0]      perf_wdata,
   input  wire logic [31:0] perf_rdata,
+  output logic             anim_wr,
+  output logic [11:0]      anim_addr,
+  output logic [31:0]      anim_wdata,
+  input  wire logic [31:0] anim_rdata,
   output logic             push_valid,
   output logic [31:0]      push_data,
   input  wire logic        push_ready,
@@ -117,7 +124,7 @@ module crac_csr #(
       12'h10C:                      rmux = raw_tx;
       12'h110:                      rmux = raw_rx;
       crac_pkg::CSR_SHADER_LEN:     rmux = {26'd0, shader_len};
-      crac_pkg::CSR_RASTER_OPT:     rmux = {30'd0, raster_opt};
+      crac_pkg::CSR_RASTER_OPT:     rmux = {29'd0, TEX_CACHE_EN ? tex_tiled_en : 1'b0, raster_opt};
       crac_pkg::CSR_DISP_OPT:       rmux = {30'd0, disp_opt};
       crac_pkg::CSR_SCREENDOOR:     rmux = SCREENDOOR_EN ? {11'd0, screendoor} : 32'h0;
       default:
@@ -127,6 +134,8 @@ module crac_csr #(
           rmux = shader_prog[addr[4:2]*32 +: 32];
         else if (PERF_EN && addr >= crac_pkg::CSR_PERF_CTRL && addr <= crac_pkg::CSR_PERF_LINK_P4)
           rmux = perf_rdata;
+        else if (ANIM_EN && addr >= crac_pkg::CSR_ANIM_CTRL && addr <= crac_pkg::CSR_ANIM_TEX_SCROLL)
+          rmux = anim_rdata;
     endcase
   end
 
@@ -154,6 +163,9 @@ module crac_csr #(
   assign perf_wr    = PERF_EN && gnt && we && (addr >= crac_pkg::CSR_PERF_CTRL) && (addr <= crac_pkg::CSR_PERF_LINK_P4);
   assign perf_addr  = addr;
   assign perf_wdata = wdata;
+  assign anim_wr    = ANIM_EN && gnt && we && (addr >= crac_pkg::CSR_ANIM_CTRL) && (addr <= crac_pkg::CSR_ANIM_TEX_SCROLL);
+  assign anim_addr  = addr;
+  assign anim_wdata = wdata;
 
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) begin
@@ -235,7 +247,16 @@ module crac_csr #(
   end else begin : g_nosd
     assign screendoor = 21'd0;
   end endgenerate
+  generate if (TEX_CACHE_EN) begin : g_tc_csr
+    logic tex_tiled_q;
+    always_ff @(posedge clk or negedge rst_n)
+      if (!rst_n) tex_tiled_q <= 1'b0;
+      else if (gnt && we && (addr == crac_pkg::CSR_RASTER_OPT)) tex_tiled_q <= wdata[2];
+    assign tex_tiled_en = tex_tiled_q;
+  end else begin : g_notc_csr
+    assign tex_tiled_en = 1'b0;
+  end endgenerate
   logic unused_perf;
-  assign unused_perf = ^{perf_rdata};
+  assign unused_perf = ^{perf_rdata, anim_rdata};
 endmodule
 `default_nettype wire
