@@ -54,13 +54,15 @@ controller.
 - Basys 3 (`make bit TOP=top_gpu STAGE=3`): 11,035 LUT, 8,627 FF, WNS +0.642 ns at 50 MHz [measured].
 
 ### Stage D: "Driven GPU" (`STAGE=4`, `crac_croc_top #(.STAGE(4))`)
-Stage C plus a Croc (RV32I) host: the command-processor ring buffer, the copy/fill engine and a 1 bpp text
-overlay, driven by C firmware through `sw/libcrac`.
+Stage C plus the command-processor ring buffer, the copy/fill engine and a 1 bpp text overlay. The chip has
+no on-chip CPU: an external host drives the CSRs (on the Basys 3, a PC through the UART bridge). The Croc
+(RV32I) host top `crac_croc_top` with C firmware through `sw/libcrac` is a simulation-only reference host and
+is not part of the chip.
 
 - Demo: `sw/demos/stage_d.c`, Pong with a score and frame HUD drawn through the copy engine and perf counters
   read every frame: `pytest tb/fw_demo -k stage_d` (bit-exact, 467,244 raster clocks for the last frame [sim]).
-- Area: `crac_chip_core` 128.2 kGE, 10,495 flops [synth]; Croc adds about 32 kGE plus about 1.6 kGE for the
-  bridge (est.).
+- Area: `crac_chip_core` 128.2 kGE, 10,495 flops [synth]; the simulation-only Croc host would add about
+  32 kGE plus about 1.6 kGE for the bridge (est., not in the chip).
 - Basys 3 (`make bit TOP=top_gpu STAGE=4`): 12,131 LUT, 9,824 FF, 3 DSP, WNS +1.369 ns at 50 MHz [measured].
 
 ### Stage E: "Compute & AI" (`STAGE=5`), the tapeout target
@@ -71,7 +73,7 @@ Stage D plus the compute core with 2-thread latency hiding (`COMP_CTRL[3]`) and 
   1,378,010 with one [sim]).
 - 2-thread compute resets off (`COMP_CTRL[3]` = 0); firmware sets bit 3 of `COMP_CTRL` (0x340) with or before `GO`
   while the compute core is idle.
-- Area: `crac_chip_core` 159.9 kGE, 12,786 flops [synth]; about 193 kGE with Croc (est.).
+- Area: `crac_chip_core` 159.9 kGE, 12,786 flops [synth] (about 193 kGE if the Croc host were added, est.).
 - Basys 3 (`make bit TOP=top_gpu STAGE=5`): 15,569 LUT, 12,123 FF, 4 DSP, WNS +0.884 ns at 50 MHz [measured].
 
 ### Stage F (`STAGE=6`, pad ring `chip_rgb444_bus2`)
