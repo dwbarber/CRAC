@@ -15,6 +15,8 @@ module tb_chip_vsim;
   parameter logic [31:0] FLIP_OBJ_CTRL = 32'h0000_0D01;
   parameter bit STAGE_B_EN = 1'b1;
   parameter bit ASSERT_NO_UNDERRUN = 1'b0;
+  parameter int STAGE = 0;                // crac_pkg::STAGE_* profile on crac_top
+  parameter int N_INIT = 0;               // > 0: host writes host_init.mem (addr, data pairs) right after reset
   logic clk_core = 1'b0, clk_pix = 1'b0, rst_n = 1'b0;
   always #10     clk_core = ~clk_core;
   always #19.875 clk_pix  = ~clk_pix;
@@ -30,7 +32,8 @@ module tb_chip_vsim;
   logic [11:0] h_addr = '0;
   logic [31:0] h_wdata = '0;
 
-  crac_top #(.PAD_HALF(20), .PAD_POLL(3000), .ASSERT_NO_UNDERRUN(ASSERT_NO_UNDERRUN), .STAGE_B_EN(STAGE_B_EN)) dut (.clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
+  crac_top #(.PAD_HALF(20), .PAD_POLL(3000), .ASSERT_NO_UNDERRUN(ASSERT_NO_UNDERRUN), .STAGE_B_EN(STAGE_B_EN),
+             .STAGE(STAGE)) dut (.clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .host_req(h_req), .host_gnt(h_gnt), .host_we(1'b1), .host_addr(h_addr), .host_wdata(h_wdata), .host_rvalid(h_rvalid),
     .host_rdata(), .irq(), .ext_req(), .ext_we(), .ext_addr(), .ext_wdata(), .ext_rdata(32'd0),
     .p4_req_valid(1'b0), .p4_req_ready(), .p4_req_we(1'b0), .p4_req_addr(25'd0), .p4_req_len(8'd0),
@@ -56,6 +59,13 @@ module tb_chip_vsim;
     @(negedge clk_core); h_req = 1'b0;
     while (!h_rvalid) @(negedge clk_core);
   endtask
+  logic [31:0] init_mem [0:63];
+  initial if (N_INIT > 0) begin
+    $readmemh("host_init.mem", init_mem);
+    wait (rst_core_n);
+    for (int i = 0; i < N_INIT; i++) host_write(init_mem[2 * i][11:0], init_mem[2 * i + 1]);
+    $fwrite(fd, "host_init %0d at %0t\n", N_INIT, $time); $fflush(fd);
+  end
   initial if (HANDOVER_AT > 0) begin
     wait (nframe == HANDOVER_AT);
     host_write(12'h06C, 32'h106_0000);             // FEED_BASE
@@ -111,10 +121,22 @@ module tb_chip_vsim;
       $fwrite(fd, "pal %024x\n", dut.u_core.u_disp.u_pal.pal);
       $fwrite(fd, "ctrl %08x\n", dut.u_core.ctrl);
       $fwrite(fd, "underruns %0d\n", dut.u_core.underrun_count);
+      if (STAGE >= 3) $fwrite(fd, "perf %0d %0d %0d %0d\n", perf_tap[0], perf_tap[1], perf_tap[2], perf_tap[3]);
       $fwrite(fd, "geom_busy %0d\n", dut.u_core.geom_busy || dut.u_core.walker_busy); $fclose(fd); $fflush(fw);
       $finish;
     end
   end
+  // perf counters (PERF_EN on from Stage C): raster cycles, geom cycles, texel stall, shader busy
+  logic [23:0] perf_tap [0:3];
+  generate if (STAGE >= 3) begin : g_perf_tap
+    for (genvar i = 0; i < 4; i++) begin : g_c
+      assign perf_tap[i] = dut.u_core.g_perf.u_perf.cnt[i];
+    end
+  end else begin : g_no_perf_tap
+    for (genvar i = 0; i < 4; i++) begin : g_c
+      assign perf_tap[i] = 24'd0;
+    end
+  end endgenerate
   // every word the raster takes from its FIFO (record-stream check)
   integer fw;
   initial fw = $fopen("raster_words.txt", "w");

@@ -1,5 +1,5 @@
 """Extra corner-case tests for addon/16-mipmaps (T7):
-1. Mid-frame CSR_MIP_CTRL write behavior (verify & document immediate combinational effect, cached & uncached)
+1. Mid-frame CSR_MIP_CTRL write behavior (sampled between triangles: no LOD change inside a triangle)
 2. LOD invariance & bit-exact sampling with anim_ctrl texture scroll enabled (aligned + unaligned wrap)
 3. Very large triangles at grazing angles (oversized off-screen vertices + extreme horizontal/vertical/diagonal slivers)
 """
@@ -59,13 +59,26 @@ def _run_dyn(name, words, chain, init_cfg, mid_cfg=None, switch_at_px=-1,
     return unpack_fb(build / "frame_0.mem"), stats
 
 
+def render_split(words, chain, cfg_a, cfg_b, k, tiled):
+    """Model frame with triangles [0, k) drawn with mip_cfg cfg_a and the rest with cfg_b."""
+    r = raster.Renderer(prog=PROG, plen=len(PROG), uv_en=True, tex_tiled=tiled, clear_color_en=False,
+                        clear_z_en=False)
+    r.z[:] = 0xFF
+    col = r.fb[r.back]
+    tris = [(h, vs) for h, vs in raster.split_frames(words)[0] if h.op == record.OP_TRI]
+    for i, (h, vs) in enumerate(tris):
+        raster.draw(h, vs, col, r.z, (r.prog, r.plen, r.nframe), True, tex_mem=chain, tex_base=0,
+                    tex_bpp=r.tex_bpp, tex_cache=r.tex_cache, cache_scope=r.cache_scope, tex_tiled=tiled,
+                    mip_cfg=cfg_a if i < k else cfg_b)
+    return col.copy(), len(tris)
+
+
 @pytest.mark.parametrize("cache_en,tiled", [(0, False), (1, True)])
 def test_mid_frame_mip_ctrl_write_behavior(cache_en, tiled):
-    """Verify & document mid-frame MIP_CTRL write behavior:
-    raster_top computes tex_lod combinationally from live mip_cfg (no frame-start shadow latch),
-    so changing MIP_CTRL mid-frame takes effect immediately on the very next texel fetch without
-    hanging or corrupting tex_fetch / tile cache. Every rendered pixel matches either the pre-switch
-    (mip off, LOD 0) frame or the post-switch (mip on, LOD 0..3) frame.
+    """Mid-frame MIP_CTRL write: raster_top samples MIP_CTRL between triangles, so the write takes
+    effect from the next triangle. The frame equals the model with triangles [0, k) at the old setting
+    and [k, n) at the new one for a single split k, and both settings appear; nothing hangs and the
+    tile cache returns no stale texels.
     """
     tex = checker_tex()
     chain = mipmap.build_mip_chain(tex, tiled=tiled)[0]
@@ -88,13 +101,12 @@ def test_mid_frame_mip_ctrl_write_behavior(cache_en, tiled):
         jitter=1,
     )
     assert st["switched"] is True
-    # Before switch: LOD 0 fetches; after switch: LOD >= 1 fetches
     assert st["lod_px"][0] >= 120, f"expected >=120 LOD0 fetches before mid-frame switch: {st['lod_px']}"
-    assert sum(st["lod_px"][1:]) > 0, f"expected LOD>=1 fetches immediately after mid-frame switch: {st['lod_px']}"
-    # Every pixel in the output must match either ref_off (before switch) or ref_on (after switch)
-    valid = (got == ref_off) | (got == ref_on)
-    assert valid.all(), f"mid-frame MIP_CTRL switch produced corrupted pixels: {(~valid).sum()} invalid"
-    # Verify both regimes actually appear in the rendered frame
+    assert sum(st["lod_px"][1:]) > 0, f"expected LOD>=1 fetches after the switch: {st['lod_px']}"
+    ntri = render_split(words, chain, 0, 0, 0, tiled)[1]
+    splits = [k for k in range(1, ntri) if
+              (got == render_split(words, chain, 0, mip_cfg(1, 3, 0), k, tiled)[0]).all()]
+    assert splits, "frame is not a per-triangle split of the two settings (LOD changed inside a triangle)"
     assert (got != ref_off).any() and (got != ref_on).any(), "expected mixed pre/post-switch frame"
 
 
