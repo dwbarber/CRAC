@@ -1,4 +1,6 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Add-on `addon/11-copy-engine`: DMA / Flash Copy Engine (ECE574, WPI)
+
+> **Branch `addon/11-copy-engine`:** Adds `COPY_EN` DMA/flash copy engine and `client_mux` arbitration.
 
 Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
