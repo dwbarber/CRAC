@@ -231,6 +231,59 @@ def preview(data,path,i,golden=False,hires=False,rgb444=False,frame=None):
     return dict(png='data:image/png;base64,'+base64.b64encode(out.getvalue()).decode(),box=box,palette=pal,messages=messages,report=report(data,path))
 
 
+def model_catalog(deck_path):
+    """Return golden-model thumbnails, triangle counts, and texture info for the Model Browser."""
+    import crac_models
+    cache_dir = deck_path.parent / 'out' / 'model-thumbs'
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    specs = [
+        ('starfighter', 'Starfighter', 'showcase/starfighter.obj', None, 'blue', True, 'showcase', 'Low-poly ship, flat shading'),
+        ('teapot', 'Teapot', 'showcase/teapot.obj', None, 'gold', False, 'showcase', 'Curved surfaces, Gouraud'),
+        ('torus_knot', 'Torus knot', 'showcase/torus_knot.obj', None, 'red', False, 'showcase', 'Self-occluding Z-buffer'),
+        ('robot', 'Low-poly robot', 'showcase/robot.obj', None, 'blue', True, 'showcase', 'Hard-edge rigid mesh'),
+        ('crate', 'Textured crate', 'showcase/crate.obj', 'showcase/crate.png', 'gold', False, 'showcase', '256x256 4bpp UV texture'),
+        ('dungeon', '3D dungeon', 'showcase/dungeon.obj', None, 'gold', True, 'showcase', '10x10 maze cutaway'),
+        ('text_crac', 'CRAC 3D logo', 'text:CRAC', None, 'gold', True, 'builtin', 'Extruded 3D block text'),
+        ('chip', 'ASIC QFP chip', 'chip', None, 'blue', True, 'builtin', 'TSMC 180nm package'),
+        ('die', 'Silicon die', 'die', None, 'gold', True, 'builtin', 'Pad ring + GPU blocks'),
+        ('croc', 'Croc mascot', 'croc', None, 'gold', True, 'builtin', 'Stylized low-poly croc'),
+        ('pcb', 'Basys 3 PCB', 'pcb', None, 'blue', True, 'builtin', 'FPGA + QSPI Pmod board'),
+        ('psram', 'QSPI PSRAM', 'psram', None, 'blue', True, 'builtin', 'APS6404L SOIC-8 package'),
+        ('torus', 'Torus', 'torus', None, 'blue', False, 'builtin', 'Classic procedural torus'),
+        ('suzanne', 'Suzanne (repo)', 'suzanne', None, 'red', False, 'repo', 'Blender monkey (968 tris)'),
+    ]
+    dummy_deck = {'deck': {}, '_dir': deck_path.parent, '_path': deck_path, 'slide': []}
+    fonts = crac.find_fonts(dummy_deck)
+    items = []
+    for mid, label, mspec, tex, color, flat, cat, desc in specs:
+        try:
+            v, t, _, _ = crac._load_model_mesh(dummy_deck, mspec, want_uv=bool(tex))
+            ntri = int(len(t))
+        except Exception:
+            continue
+        thumb_file = cache_dir / f'{mid}.png'
+        if not thumb_file.is_file():
+            try:
+                tmp_slide = {
+                    'id': f'thumb_{mid}', 'kind': 'static', 'hybrid': True, 'title': '', 'bullets': [],
+                    'secs': 10, 'presenter': '', 'notes': '', 'keys': {},
+                    'model3d': {'model': mspec, 'color': color, 'flat': flat, 'size': 48,
+                                'rot': [28, 32], 'spin': [0, 0], 'box': [96, 56, 128, 128],
+                                **({'tex': tex} if tex else {})},
+                }
+                d_tmp = {**dummy_deck, 'slide': [tmp_slide]}
+                rgb, _ = crac.hybrid_render(d_tmp, fonts, 0, frame=0)
+                Image.fromarray(rgb[56:184, 96:224]).save(thumb_file)
+            except Exception:
+                pass
+        thumb_b64 = ('data:image/png;base64,' + base64.b64encode(thumb_file.read_bytes()).decode()) if thumb_file.is_file() else ''
+        items.append(dict(
+            id=mid, name=label, model=mspec, tex=tex or '', color=color, flat=flat,
+            tris=ntri, category=cat, desc=desc, thumb=thumb_b64,
+        ))
+    return {'models': items}
+
+
 class Editor:
     def __init__(self,path):
         self.path=path.resolve(); self.lock=threading.RLock(); self.token=secrets.token_urlsafe(24)
@@ -289,6 +342,10 @@ def main():
             if route=='/': self.send(200,(HERE/'crac_editor.html').read_text().replace('__CRAC_TOKEN__',app.token).encode(),'text/html; charset=utf-8')
             elif route=='/api/load':
                 try: self.js(app.load())
+                except Exception as e: self.js({'error':str(e)},400)
+            elif route=='/api/models':
+                try:
+                    with app.lock: self.js(model_catalog(app.path))
                 except Exception as e: self.js({'error':str(e)},400)
             else: self.js({'error':'Not found'},404)
         def do_POST(self):
