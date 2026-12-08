@@ -22,3 +22,8 @@ xsim.dir/
 # generated simulation output; sim/verilator/ is tracked source and stays included
 sim/*
 !sim/verilator/
+
+# Slide editor venv and zip
+slides/.venv/
+slides/__pycache__/
+CRAC_slide_editor.zip
