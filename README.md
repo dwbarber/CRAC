@@ -1,4 +1,6 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Add-on `addon/04-tex-cache`: 4x4 Tiled Texture Cache (ECE574, WPI)
+
+> **Branch `addon/04-tex-cache`:** Adds `TEX_CACHE_EN` (`RASTER_OPT[2]`) 4x4 tiled texture block cache RTL and rotated-scene speedup test.
 
 Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
