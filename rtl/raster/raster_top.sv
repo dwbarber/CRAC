@@ -6,7 +6,8 @@ module raster_top #(
   parameter bit SHADER_EN     = 1'b1,
   parameter bit UV_EN         = 1'b0,
   parameter bit TEX_EN        = 1'b0,
-  parameter bit SCREENDOOR_EN = 1'b0
+  parameter bit SCREENDOOR_EN = 1'b0,
+  parameter bit MIPMAP_EN     = 1'b0
 ) (
   input  wire logic        clk,
   input  wire logic        rst_n,
@@ -26,6 +27,7 @@ module raster_top #(
   input  wire logic        bayer2_en,
   input  wire logic        tex_jitter_en,
   input  wire logic [20:0] sd_cfg,
+  input  wire logic [5:0]  mip_cfg,
   input  wire logic [255:0] shader_prog,
   input  wire logic [5:0]  shader_len,
   input  wire logic [7:0]  frame_num,
@@ -36,6 +38,7 @@ module raster_top #(
   output logic             tex_req_valid,
   output logic [7:0]       tex_u,
   output logic [7:0]       tex_v,
+  output logic [1:0]       tex_lod,
   input  wire logic        tex_resp_valid,
   input  wire logic [3:0]  tex_data,
   output logic             req_valid,
@@ -335,6 +338,37 @@ module raster_top #(
   assign tex_u         = UV_EN ? u8n[sh_i] : 8'd0;
   assign tex_v         = UV_EN ? v8n[sh_i] : 8'd0;
   assign tex_req_valid = TEX_EN && tex_span_en && sh_active && tex_need_fetch && pass[sh_i];
+
+  // Per-triangle mipmap LOD selection from UV plane derivatives (1 texel/px = 1<<20)
+  generate if (MIPMAP_EN && UV_EN) begin : g_mip
+    logic [31:0] agxu, agyu, agxv, agyv, rho_u, rho_v, rho;
+    logic [1:0]  raw_lod;
+    logic signed [3:0] biased_lod;
+    assign agxu = gxu[31] ? (-gxu) : gxu;
+    assign agyu = gyu[31] ? (-gyu) : gyu;
+    assign agxv = gxv[31] ? (-gxv) : gxv;
+    assign agyv = gyv[31] ? (-gyv) : gyv;
+    assign rho_u = (agxu > agyu) ? agxu : agyu;
+    assign rho_v = (agxv > agyv) ? agxv : agyv;
+    assign rho   = (rho_u > rho_v) ? rho_u : rho_v;
+    logic unused_rho_lo;
+    assign unused_rho_lo = ^rho[20:0];
+    always @(*) begin
+      if (rho[31:23] != 9'd0) raw_lod = 2'd3;
+      else if (rho[22])       raw_lod = 2'd2;
+      else if (rho[21])       raw_lod = 2'd1;
+      else                    raw_lod = 2'd0;
+      biased_lod = $signed({2'b00, raw_lod}) + $signed({mip_cfg[5], mip_cfg[5:3]});
+      if (!mip_cfg[0])                              tex_lod = 2'd0;
+      else if (biased_lod < 4'sd0)                  tex_lod = 2'd0;
+      else if (biased_lod > $signed({2'b00, mip_cfg[2:1]})) tex_lod = mip_cfg[2:1];
+      else                                          tex_lod = biased_lod[1:0];
+    end
+  end else begin : g_nomip
+    assign tex_lod = 2'd0;
+    logic unused_mip_cfg;
+    assign unused_mip_cfg = ^mip_cfg;
+  end endgenerate
   generate if (SHADER_EN) begin : g_sh
     shader_core u_sh (.clk, .rst_n, .start(sh_go), .prog(shader_prog), .len(shader_len),
       .shade(idxn[sh_i]), .x(8'(xl + {5'd0, sh_i})), .y(y[7:0]), .z8(z8n[sh_i]), .tri_id, .frame(frame_num),
