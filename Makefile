@@ -30,7 +30,8 @@ lint:
 	  verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -GSTAGE=$$st -GPAL_RGB_BITS=12 --top-module crac_chip_core $(RTL_SRCS) rtl/chip/crac_chip_core.sv || exit 1; \
 	  verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -GSTAGE=$$st --top-module crac_croc_top $(RTL_SRCS) || exit 1; \
 	  yosys -q -p "read_verilog -sv $(RTL_SRCS) rtl/chip/crac_chip_core.sv; chparam -set STAGE $$st -set PAL_RGB_BITS 12 crac_chip_core; hierarchy -check -top crac_chip_core" || exit 1; \
-	  echo "lint: STAGE=$$st crac_chip_core + crac_croc_top OK"; done
+	  iverilog -g2012 -s crac_chip_core -Pcrac_chip_core.STAGE=$$st -Pcrac_chip_core.PAL_RGB_BITS=12 -o build/lint_stage.vvp $(RTL_SRCS) rtl/chip/crac_chip_core.sv || exit 1; \
+	  echo "lint (verilator, yosys, icarus): STAGE=$$st crac_chip_core + crac_croc_top OK"; done
 	@for t in $(FPGA_TOPS); do \
 	  verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-DECLFILENAME -Wno-PROCASSINIT -Wno-SYNCASYNCNET --top-module $$t $(RTL_SRCS) $(FPGA_SRCS) || exit 1; \
 	  echo "verilator lint (fpga): $$t OK"; done

@@ -299,7 +299,7 @@ module crac_core #(
     anim_ctrl u_anim (
       .clk(clk_core), .rst_n(rst_core_n),
       .csr_wr(anim_wr), .csr_addr(anim_addr), .csr_wdata(anim_wdata), .csr_rdata(anim_rdata),
-      .evt_frame_done(frame_done), .pad_btn, .pad_present,
+      .evt_frame_done(evt_frame_done), .pad_btn, .pad_present,
       .scene_ovr(anim_scene_ovr), .scene_sel(anim_scene_sel),
       .model_off(anim_model_off), .pos_dx(anim_pos_dx), .pos_dy(anim_pos_dy),
       .scroll_u(anim_scroll_u), .scroll_v(anim_scroll_v));
