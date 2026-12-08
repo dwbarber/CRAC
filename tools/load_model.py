@@ -43,6 +43,10 @@ MARIO_PALETTE = [
 ALL_TARGETS = ("suzanne", "mario", "stage_b_demo", "tex_showcase") + image.BUILTIN_MODELS
 
 
+def int_auto(text: str) -> int:
+    return int(text, 0)
+
+
 def deg_to_u8(deg: float) -> int:
     return int(round((deg % 360.0) * 256.0 / 360.0)) & 0xFF
 
@@ -168,8 +172,9 @@ OPTION_GROUPS = [
     ("Connection", ["--port"]),
     ("Lighting & shading", ["--light-deg", "--spin-light", "--flat", "--two-sided", "--no-dither", "--dither",
                             "--ramp-shades", "--color", "--single-color", "--palette", "--rgb444", "--shader"]),
-    ("Display / raster extras", ["--bayer2", "--tex-jitter", "--scanlines", "--soft-h"]),
+    ("Display / raster extras", ["--bayer2", "--tex-jitter", "--tex-tiled", "--scanlines", "--soft-h"]),
     ("Camera & spin", ["--scale", "--dist", "--rot-x", "--rot-y", "--spin-x", "--spin-y", "--no-spin"]),
+    ("Mipmapping", ["--mip-chain", "--mip-addr", "--mipmap", "--no-mipmap", "--mip-max-lod", "--mip-bias"]),
     ("Output target", ["--preview", "--no-upload", "--flash"]),
 ]
 # options that are only applied by a live UART upload (CSR writes), not baked into a --flash image
@@ -184,8 +189,12 @@ DEFAULT_TEXT = {
     "--rot-y": "0 (mario: 22.5)",
     "--palette": "model's own / default",
     "--rgb444": "off (RGB222 palette)",
+    "--mipmap": "auto (on when --mip-chain is given)",
 }
-LIVE_ONLY = {"--rgb444", "--soft-h", "--scanlines", "--bayer2", "--tex-jitter"}
+LIVE_ONLY = {
+    "--mip-chain", "--mip-addr", "--mipmap", "--no-mipmap", "--mip-max-lod", "--mip-bias",
+    "--tex-tiled", "--rgb444", "--soft-h", "--scanlines", "--bayer2", "--tex-jitter",
+}
 
 
 def models_table() -> str:
@@ -224,6 +233,24 @@ def options_table(ap) -> str:
     return "\n".join(out)
 
 
+def upload_live(c, img: bytes, p: dict, pose, spin, a, pal12=None, mip: bytes = None) -> None:
+    """Upload image, optional palette/mip chain, and configure raster/display/mipmap CSRs."""
+    c.upload_image(img, pose=pose, spin=spin, dist=p["dist"], spin_en=not a.no_spin)
+    if pal12 is not None:
+        c.write_palette_12(pal12)
+    if mip is not None:
+        c.write_mem(crac_uart.RAMB + a.mip_addr, mip)
+        print(f"mip chain -> PSRAM 0x{crac_uart.RAMB + a.mip_addr:07X} (tex_base_u16 0x{a.mip_addr >> 7:04X})")
+    c.set_raster_opt(bayer2=a.bayer2, tex_jitter=a.tex_jitter, tex_tiled=a.tex_tiled)
+    c.set_disp_opt(scanlines=a.scanlines, soft_h=a.soft_h)
+    mip_en = (mip is not None or a.mipmap) and not a.no_mipmap
+    c.set_mip_ctrl(en=mip_en, max_lod=a.mip_max_lod, lod_bias=a.mip_bias)
+    if mip_en or mip is not None:
+        ctrl = crac_uart.encode_mip_ctrl(en=mip_en, max_lod=a.mip_max_lod, lod_bias=a.mip_bias)
+        print(f"mipmap CSR_MIP_CTRL=0x{ctrl:02X} (en={int(mip_en)} max_lod={a.mip_max_lod} "
+              f"bias={a.mip_bias}) tex_tiled={int(a.tex_tiled)}")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("model", help=f"Target name ({', '.join(ALL_TARGETS)}) or .obj/.stl/.blend path")
@@ -238,6 +265,8 @@ def main(argv=None) -> int:
                     help="shades per color ramp: 4 (default), 8 (2 ramps), or 16 (1 full ramp)")
     ap.add_argument("--bayer2", action="store_true", help="enable 2x2 Bayer dither (RASTER_OPT[0])")
     ap.add_argument("--tex-jitter", action="store_true", help="enable sub-texel Bayer UV jitter (RASTER_OPT[1])")
+    ap.add_argument("--tex-tiled", "--mip-tiled", dest="tex_tiled", action="store_true",
+                    help="enable 4x4 tiled texture fetch cache (RASTER_OPT[2]; use with crac_mip.py --tiled)")
     ap.add_argument("--two-sided", action="store_true", help="disable back-face culling")
     ap.add_argument("--color", default="green", choices=list(COLOR_BASE), help="color ramp for single-color mesh")
     ap.add_argument("--single-color", action="store_true", help="ignore .obj material groups and use --color")
@@ -259,6 +288,19 @@ def main(argv=None) -> int:
     ap.add_argument("--preview", type=Path, default=None, help="render a 640x480 golden preview PNG")
     ap.add_argument("--flash", action="store_true", help="burn permanently to Flash @ 0 instead of PSRAM")
     ap.add_argument("--no-upload", action="store_true", help="build/preview only; do not talk to hardware")
+    ap.add_argument("--mip-chain", type=Path, default=None,
+                    help="after upload, write a crac_mip.py --chain blob (0xAA00 B) to PSRAM RAMB + --mip-addr "
+                         "and enable CSR_MIP_CTRL")
+    ap.add_argument("--mip-addr", type=int_auto, default=0,
+                    help="byte offset in RAMB for --mip-chain (default 0 = tex_base_u16 0)")
+    ap.add_argument("--mipmap", action="store_true",
+                    help="enable hardware mipmap LOD selection (CSR_MIP_CTRL[0]=1; automatic with --mip-chain)")
+    ap.add_argument("--no-mipmap", action="store_true",
+                    help="keep CSR_MIP_CTRL[0]=0 even when uploading --mip-chain")
+    ap.add_argument("--mip-max-lod", type=int, default=3, choices=[0, 1, 2, 3],
+                    help="maximum mipmap LOD level 0..3 (CSR_MIP_CTRL[2:1], default 3)")
+    ap.add_argument("--mip-bias", type=int, default=0, choices=list(range(-4, 4)),
+                    help="signed 3-bit mipmap LOD bias -4..3 (CSR_MIP_CTRL[5:3], default 0)")
     ap.add_argument("--models", action="store_true", help="list the built-in model names and exit")
     ap.add_argument("--options", action="store_true", help="print all options as a markdown table and exit")
     raw = list(sys.argv[1:] if argv is None else argv)
@@ -324,6 +366,19 @@ def main(argv=None) -> int:
     else:
         print(f"model '{a.model}': {p['ntri']} triangles, {len(p['payload'])} B payload, shader={a.shader}")
 
+    mip = None
+    if a.mip_chain is not None:
+        mip = a.mip_chain.read_bytes()
+        if len(mip) != 0xAA00:
+            print(f"{a.mip_chain}: {len(mip)} B, want 43520 (crac_mip.py --chain)", file=sys.stderr)
+            return 1
+        if a.mip_addr & 0x7F or not 0 <= a.mip_addr <= 0x7FFFFF - 0xAA00:
+            print("--mip-addr must be 128 B aligned and inside RAMB", file=sys.stderr)
+            return 1
+        if p["version"] == 2 and a.mip_addr < p["ntex"] * 0x8000:
+            print(f"note: mip chain at RAMB+0x{a.mip_addr:X} overwrites the scene texture(s) there "
+                  f"(level 0 should be the same image)")
+
     if a.preview is not None:
         render_preview(
             img, pose, a.preview,
@@ -341,11 +396,7 @@ def main(argv=None) -> int:
         return 0
 
     t0 = time.time()
-    c.upload_image(img, pose=pose, spin=spin, dist=p["dist"], spin_en=not a.no_spin)
-    if pal12 is not None:
-        c.write_palette_12(pal12)
-    c.set_raster_opt(bayer2=a.bayer2, tex_jitter=a.tex_jitter)
-    c.set_disp_opt(scanlines=a.scanlines, soft_h=a.soft_h)
+    upload_live(c, img, p, pose, spin, a, pal12=pal12, mip=mip)
     dt = time.time() - t0
     f0, v0 = c.rd("FRAME_COUNT"), c.rd("VSYNC_COUNT")
     time.sleep(1.5)
