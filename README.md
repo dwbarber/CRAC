@@ -1,4 +1,6 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Add-on `addon/17-overlay`: Hardware Overlay (1/2 bpp) (ECE574, WPI)
+
+> **Branch `addon/17-overlay`:** Adds `OVERLAY_EN` (`OVL_BPP=1/2`) hardware overlay and Stage D/E/F profile documentation.
 
 Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
