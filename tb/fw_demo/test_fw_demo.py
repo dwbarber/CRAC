@@ -22,7 +22,8 @@ import demo_ref as dr  # noqa: E402
 from rtfx import write_memh  # noqa: E402
 
 REFS = {"mandel_zoom": dr.ref_mandel_zoom, "story": dr.ref_story, "blur": dr.ref_blur,
-        "pong": dr.ref_pong, "vtx_cull": dr.ref_vtx_cull, "stage_d": dr.ref_stage_d}
+        "pong": dr.ref_pong, "vtx_cull": dr.ref_vtx_cull, "stage_d": dr.ref_stage_d,
+        "mandel_zoom_e": lambda: dr.ref_stage_e("mandel_zoom_e"), "story_e": lambda: dr.ref_stage_e("story_e")}
 
 
 def sources():

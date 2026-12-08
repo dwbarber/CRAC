@@ -22,6 +22,10 @@
 #define FW_WORD(i, v) (*(volatile uint32_t *)(0x10000000u + DEMO_SRAM_BYTES - 16u + ((uint32_t)(i) << 2)) = (v))
 #endif
 
+#ifndef DEMO_OVL_BPP
+#define DEMO_OVL_BPP     2u           /* overlay build (OVL_BPP): 2, or 1 for the Stage D/E profiles */
+#endif
+
 #define DEMO_OK          0x600DF00Du
 #define DEMO_BAD_ID      0xDEAD0001u
 #define DEMO_BAD_TXT     0xDEAD0002u
@@ -35,7 +39,7 @@
 #define DEMO_RING_OFF    0xB8000u     /* clear of Z8 (0x20000..0x3DFFF) */
 #define DEMO_RING_LOG2   13u          /* 8 KiB */
 #define DEMO_OVL_BUF_OFF 0xC0000u     /* cracmodel.overlay.OVL_BUF_OFF */
-#define DEMO_OVL_FONT_OFF 0xC8000u    /* cracmodel.overlay.OVL_FONT_OFF (2 bpp font image) */
+#define DEMO_OVL_FONT_OFF 0xC8000u    /* cracmodel.overlay.OVL_FONT_OFF (DEMO_OVL_BPP font image) */
 #define DEMO_A(off)      (DEMO_RAMA + (off))
 
 /* Overlay on (default map) over the whole screen. */
@@ -45,11 +49,11 @@ static inline void demo_overlay_on(crac_ring_t *r)
     crac_ovl_enable(r, &ovl);
 }
 
-/* Clear text row `row` and draw `s` at (col, row) with the 2 bpp font. Returns crac_text's value. */
+/* Clear text row `row` and draw `s` at (col, row) with the DEMO_OVL_BPP font. Returns crac_text's value. */
 static inline int demo_caption(crac_ring_t *r, unsigned col, unsigned row, const char *s)
 {
     crac_fill(r, 0, DEMO_A(DEMO_OVL_BUF_OFF) + (row << 10), 8 * CRAC_OVL_ROW_STRIDE);
-    return crac_text(r, DEMO_A(DEMO_OVL_FONT_OFF), DEMO_A(DEMO_OVL_BUF_OFF), col, row, s, 2);
+    return crac_text(r, DEMO_A(DEMO_OVL_FONT_OFF), DEMO_A(DEMO_OVL_BUF_OFF), col, row, s, DEMO_OVL_BPP);
 }
 
 /* Final status words; returns main's exit code. */
