@@ -9,7 +9,16 @@ module crac_chip_core #(
   parameter bit SCREENDOOR_EN = 1'b0,
   parameter int PAL_RGB_BITS  = 6,          // 6 (RGB222) or 12 (RGB444)
   parameter bit PERF_EN       = 1'b0,
-  parameter bit TEX_CACHE_EN  = 1'b0
+  parameter bit TEX_CACHE_EN  = 1'b0,
+  parameter bit ANIM_EN       = 1'b0,
+  parameter bit CMDPROC_EN    = 1'b0,
+  parameter bit COPY_EN       = 1'b0,
+  parameter bit COMPUTE_EN    = 1'b0,
+  parameter bit TENSOR_EN     = 1'b0,
+  parameter bit RT_EN         = 1'b0,
+  parameter bit SHADER_MT_EN  = 1'b0,
+  parameter bit MIPMAP_EN     = 1'b0,
+  parameter bit RT_FRAME_EN   = 1'b0
 ) (
   input  wire logic       clk_core,
   input  wire logic       rst_n,
@@ -54,7 +63,8 @@ module crac_chip_core #(
   logic [71:0] ids;
   crac_top #(.F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .STAGE_B_EN(STAGE_B_EN),
              .PAD_HALF(PAD_HALF), .PAD_POLL(PAD_POLL), .PAL_RGB_BITS(PAL_RGB_BITS),
-             .SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN), .TEX_CACHE_EN(TEX_CACHE_EN)) u_top (
+             .SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN), .TEX_CACHE_EN(TEX_CACHE_EN),
+             .ANIM_EN(ANIM_EN), .CMDPROC_EN(CMDPROC_EN), .COPY_EN(COPY_EN), .COMPUTE_EN(COMPUTE_EN), .TENSOR_EN(TENSOR_EN), .RT_EN(RT_EN), .SHADER_MT_EN(SHADER_MT_EN), .MIPMAP_EN(MIPMAP_EN), .RT_FRAME_EN(RT_FRAME_EN)) u_top (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .host_req(h_req), .host_gnt(h_gnt), .host_we(h_we), .host_addr(h_addr), .host_wdata(h_wdata),
     .host_rvalid(h_rvalid), .host_rdata(h_rdata), .irq,
@@ -64,6 +74,7 @@ module crac_chip_core #(
     .force_bars(1'b0), .btn_pause(1'b0), .btn_step(1'b0), .btn_next(1'b0),
     .pad_latch, .pad_clk, .pad_data,
     .qspi_sck, .qspi_cs_n, .qspi_sd_o, .qspi_sd_oe, .qspi_sd_i,
+    .qspi1_sck(), .qspi1_cs_n(), .qspi1_sd_o(), .qspi1_sd_oe(), .qspi1_sd_i(4'd0),
     .vga_hs_n, .vga_vs_n, .vga_de(de), .vga_rgb, .dbg_ids(ids), .dbg_frame_done(frame_done), .dbg_underrun(underrun));
 
   logic unused;

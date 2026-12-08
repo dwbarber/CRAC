@@ -49,7 +49,7 @@ async def lookups(dut):
             mem[a] = rng.randrange(256)
     cocotb.start_soon(Clock(dut.clk, 10, "ns").start())
     dut.rst_n.value = 0; dut.req_valid.value = 0; dut.frame_clear.value = 0; dut.tiled_en.value = 0
-    dut.tex_base.value = TEX; dut.req_u.value = 0; dut.req_v.value = 0
+    dut.tex_base.value = TEX; dut.req_u.value = 0; dut.req_v.value = 0; dut.req_lod.value = 0
     log = []
     cocotb.start_soon(memory(dut, mem, rng, log))
     await Timer(30, "ns"); dut.rst_n.value = 1
