@@ -51,7 +51,7 @@
 #define CRAC_CSR_ANIM_FLIPBOOK    0x1F4u  /* [15:0]=stride_256, [23:16]=nframes, [31:24]=period */
 #define CRAC_CSR_ANIM_TEX_SCROLL  0x1F8u  /* [7:0]=du(s8), [15:8]=dv(s8), [23:16]=cur_u(RO), [31:24]=cur_v(RO) */
 #define CRAC_CSR_PARTNER_BASE     0x200u  /* 0x200-0x2FF: geometry/boot/object registers */
-#define CRAC_CSR_GEOM_CTRL        0x200u  /* [0] spin_en [1] pad_en */
+#define CRAC_CSR_GEOM_CTRL        0x200u  /* [0] spin_en [1] pad_en [2] near_clip_en (NEAR_CLIP_EN=1) */
 #define CRAC_CSR_MODEL_BASE       0x204u
 #define CRAC_CSR_NTRI             0x208u
 #define CRAC_CSR_DIST             0x20Cu  /* Q8.8 */
@@ -61,6 +61,7 @@
 #define CRAC_CSR_GEOM_STAT        0x21Cu  /* RO {rejected, emitted} */
 #define CRAC_CSR_GEOM_CYCLES      0x220u  /* RO */
 #define CRAC_CSR_BOOT_STATUS      0x224u  /* RO {err[3:0], 3'b0, done} */
+#define CRAC_CSR_GEOM_ZNEAR       0x228u  /* Q8.8 near-plane Z (NEAR_CLIP_EN=1, default 0x0100) */
 #define CRAC_CSR_OBJ_W0           0x240u  /* model_base[24:0] */
 #define CRAC_CSR_OBJ_W1           0x244u  /* {pal_offset[7:0], flags[7:0], 4'b0, ntri[11:0]} */
 #define CRAC_CSR_OBJ_W2           0x248u  /* {pos_y[15:0], pos_x[15:0]} */
