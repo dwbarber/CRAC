@@ -68,9 +68,9 @@ module tb_raster #(
   .shader_prog(SHPROG), .shader_len(6'(SHLEN)), .frame_num(8'(nframe)), \
   .back_base(front ? 25'h100_0000 : 25'h101_0000), .z_base(25'h102_0000), \
   .clear_color_en(CLR_C), .clear_z_en(CLR_Z), .clear_color(4'd0), .clear_z(8'hFF), \
-  .bayer2_en(BAYER2_EN), .tex_jitter_en(TEX_JITTER_EN), .sd_cfg(SD_CFG), \
+  .bayer2_en(BAYER2_EN), .tex_jitter_en(TEX_JITTER_EN), .sd_cfg(SD_CFG), .mip_cfg(6'd0), \
   .rf_valid, .rf_data(rom[rp < NWORDS ? rp : 0]), .rf_ready, \
-  .tex_frame_clear(), .tex_req_valid, .tex_u, .tex_v, .tex_resp_valid, .tex_data, \
+  .tex_frame_clear(), .tex_req_valid, .tex_u, .tex_v, .tex_lod(), .tex_resp_valid, .tex_data, \
   .req_valid, .req_ready, .req_we, .req_addr, .req_len, .wdata, .wready, .rdata, .rvalid, .done);
   generate if (UV_EN || SCREENDOOR_EN || TEX_RESP) begin : g_param
     raster_top #(.UV_EN(UV_EN), .TEX_EN(TEX_RESP), .SCREENDOOR_EN(SCREENDOOR_EN)) dut `RT_PORTS
