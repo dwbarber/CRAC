@@ -30,6 +30,7 @@ import math
 import struct
 from dataclasses import dataclass
 from . import record
+from .near_clip import ViewVert, clip_triangle_near
 from .raster import tdiv
 
 QSIN = [int(round(16384 * math.sin(math.pi / 2 * k / 64))) for k in range(65)]   # quarter wave
@@ -60,21 +61,50 @@ def s16le(b, o):
     v = b[o] | (b[o + 1] << 8)
     return v - 0x10000 if v & 0x8000 else v
 
-def vertex(M, L, dist, v, n):
+def _view_vertex(M, L, dist, v, n, pos=(0, 0, 0), scale=256, uv=(0, 0), obj_mode=False) -> ViewVert:
     t = [(M[i][0] * v[0] + M[i][1] * v[1] + M[i][2] * v[2]) >> 14 for i in range(3)]
-    tx, ty, tz = t[0], t[1], t[2] + dist
+    if obj_mode:
+        tx = ((t[0] * scale) >> 8) + pos[0]
+        ty = ((t[1] * scale) >> 8) + pos[1]
+        tz = ((t[2] * scale) >> 8) + pos[2] + dist
+    else:
+        tx, ty, tz = t[0], t[1], t[2] + dist
     r = [(M[i][0] * n[0] + M[i][1] * n[1] + M[i][2] * n[2]) >> 7 for i in range(3)]
     dot = (r[0] * L[0] + r[1] * L[1] + r[2] * L[2]) >> 14
     inten = min(255, 46 + ((max(dot, 0) * 209) >> 14))
-    if tz < 256:
-        return None
-    sx = clamp(2560 + tdiv(tx * 4160, tz), -32768, 32767)
-    sy = clamp(1920 - tdiv(ty * 4160, tz), -32768, 32767)
-    z = clamp((tz - 512) * 64, 0, 65535)
-    return record.Vertex(sx & 0xFFFF, sy & 0xFFFF, z, inten)
+    return ViewVert(tx, ty, tz, inten, uv[0] & 0xFFFF, uv[1] & 0xFFFF)
 
-def tri_record(M, L, dist, tri: bytes, idx: int):
-    """32-byte model triangle -> 7 record words, or None (near-plane reject)."""
+def _project_view_vert(vv: ViewVert) -> record.Vertex:
+    sx = clamp(2560 + tdiv(vv.x * 4160, vv.z), -32768, 32767)
+    sy = clamp(1920 - tdiv(vv.y * 4160, vv.z), -32768, 32767)
+    z = clamp((vv.z - 512) * 64, 0, 65535)
+    return record.Vertex(sx & 0xFFFF, sy & 0xFFFF, z, vv.i, u=vv.u & 0xFFFF, v=vv.v & 0xFFFF)
+
+def vertex(M, L, dist, v, n):
+    vv = _view_vertex(M, L, dist, v, n)
+    if vv.z < 256:
+        return None
+    return _project_view_vert(vv)
+
+def tri_record(M, L, dist, tri: bytes, idx: int, near_clip: bool = False, z_near: int = 0x0100):
+    """32-byte model triangle -> 7 (or 14 when near_clip splits) record words, or None (reject)."""
+    a0, a1 = tri[27], tri[28]
+    h = record.Header(pal_base=a0 & 15, ramp_log2=(a0 >> 4) & 3, gouraud=bool(a0 & 0x40),
+                      dither=bool(a0 & 0x80), shader=bool(a1 & 1), cull_back=not (a1 & 2),
+                      tri_id=idx & 0xFFF)
+    if near_clip:
+        vvs = []
+        for k in range(3):
+            v = [s16le(tri, 6 * k + 2 * j) for j in range(3)]
+            n = [s8(tri[18 + 3 * k + j]) for j in range(3)]
+            vvs.append(_view_vertex(M, L, dist, v, n))
+        clipped = clip_triangle_near((vvs[0], vvs[1], vvs[2]), z_near=z_near)
+        if not clipped:
+            return None
+        words = []
+        for ct in clipped:
+            words += record.tri_words(h, [_project_view_vert(cv) for cv in ct])
+        return words
     vs = []
     for k in range(3):
         v = [s16le(tri, 6 * k + 2 * j) for j in range(3)]
@@ -83,10 +113,6 @@ def tri_record(M, L, dist, tri: bytes, idx: int):
         if p is None:
             return None
         vs.append(p)
-    a0, a1 = tri[27], tri[28]
-    h = record.Header(pal_base=a0 & 15, ramp_log2=(a0 >> 4) & 3, gouraud=bool(a0 & 0x40),
-                      dither=bool(a0 & 0x80), shader=bool(a1 & 1), cull_back=not (a1 & 2),
-                      tri_id=idx & 0xFFF)
     return record.tri_words(h, vs)
 
 # ---------------------------------------------------------------- pose (per frame)
@@ -120,12 +146,12 @@ class Pose:
             self.ay = (self.ay + self.spin[1]) & 0xFF
             self.al = (self.al + self.spin[2]) & 0xFF
 
-def frame_words(model: bytes, ntri: int, pose: Pose):
+def frame_words(model: bytes, ntri: int, pose: Pose, near_clip: bool = False, z_near: int = 0x0100):
     """One geometry frame (pose already updated): records + END_FRAME, and the reject count."""
     M, L = matrix(pose.ax, pose.ay), light(pose.al)
     words, rej = [], 0
     for k in range(ntri):
-        w = tri_record(M, L, pose.dist, model[32 * k:32 * k + 32], k)
+        w = tri_record(M, L, pose.dist, model[32 * k:32 * k + 32], k, near_clip=near_clip, z_near=z_near)
         if w is None:
             rej += 1
         else:
@@ -133,14 +159,15 @@ def frame_words(model: bytes, ntri: int, pose: Pose):
     words.append(record.end_frame_word())
     return words, rej
 
-def run(model: bytes, ntri: int, nframes: int, pose: Pose = None, pads=None):
+def run(model: bytes, ntri: int, nframes: int, pose: Pose = None, pads=None,
+        near_clip: bool = False, z_near: int = 0x0100):
     """Frames as the engine emits them; pads[f] = (buttons, present) sampled for frame f."""
     pose = pose or Pose()
     out = []
     for f in range(nframes):
         bt, pr = pads[f] if pads else (0, False)
         pose.update(bt, pr)
-        out.append(frame_words(model, ntri, pose)[0])
+        out.append(frame_words(model, ntri, pose, near_clip=near_clip, z_near=z_near)[0])
     return out
 
 
@@ -230,17 +257,9 @@ def vertex_obj(M, L, dist, v, n, pos=(0, 0, 0), scale=256, uv=(0, 0)):
     return record.Vertex(sx & 0xFFFF, sy & 0xFFFF, z, inten, u=uv[0] & 0xFFFF, v=uv[1] & 0xFFFF)
 
 
-def obj_tri_record(M, L, dist, tri: bytes, idx: int, obj: ObjEntry):
+def obj_tri_record(M, L, dist, tri: bytes, idx: int, obj: ObjEntry,
+                   near_clip: bool = False, z_near: int = 0x0100):
     textured = bool(obj.flags & OBJ_FLAG_TEXTURED)
-    vs = []
-    for k in range(3):
-        v = [s16le(tri, 6 * k + 2 * j) for j in range(3)]
-        n = [s8(tri[18 + 3 * k + j]) for j in range(3)]
-        uv = (u16le(tri, 32 + 4 * k), u16le(tri, 34 + 4 * k)) if textured else (0, 0)
-        p = vertex_obj(M, L, dist, v, n, pos=obj.pos, scale=obj.scale, uv=uv)
-        if p is None:
-            return None
-        vs.append(p)
     a0, a1 = tri[27], tri[28]
     pal_base = (obj.pal_offset & 15) if (obj.flags & OBJ_FLAG_PAL_OVR) else (a0 & 15)
     ramp_log2 = ((obj.pal_offset >> 4) & 3) if (obj.flags & OBJ_FLAG_PAL_OVR) else ((a0 >> 4) & 3)
@@ -255,12 +274,35 @@ def obj_tri_record(M, L, dist, tri: bytes, idx: int, obj: ObjEntry):
         cull_back=not (a1 & 2),
         tri_id=idx & 0xFFF,
     )
+    if near_clip:
+        vvs = []
+        for k in range(3):
+            v = [s16le(tri, 6 * k + 2 * j) for j in range(3)]
+            n = [s8(tri[18 + 3 * k + j]) for j in range(3)]
+            uv = (u16le(tri, 32 + 4 * k), u16le(tri, 34 + 4 * k)) if textured else (0, 0)
+            vvs.append(_view_vertex(M, L, dist, v, n, pos=obj.pos, scale=obj.scale, uv=uv, obj_mode=True))
+        clipped = clip_triangle_near((vvs[0], vvs[1], vvs[2]), z_near=z_near)
+        if not clipped:
+            return None
+        words = []
+        for ct in clipped:
+            words += record.tri_words(h, [_project_view_vert(cv) for cv in ct])
+        return words
+    vs = []
+    for k in range(3):
+        v = [s16le(tri, 6 * k + 2 * j) for j in range(3)]
+        n = [s8(tri[18 + 3 * k + j]) for j in range(3)]
+        uv = (u16le(tri, 32 + 4 * k), u16le(tri, 34 + 4 * k)) if textured else (0, 0)
+        p = vertex_obj(M, L, dist, v, n, pos=obj.pos, scale=obj.scale, uv=uv)
+        if p is None:
+            return None
+        vs.append(p)
     return record.tri_words(h, vs)
 
 
 def run_scene(objs, models_by_base, nframes: int, dist: int = DIST0, pads=None,
               spin_en: bool = True, pad_en: bool = True, single_obj_mode: bool = False,
-              return_per_obj: bool = False):
+              return_per_obj: bool = False, near_clip: bool = False, z_near: int = 0x0100):
     """Mirror Stage B obj_reg_block + obj_walker + geom_engine across nframes."""
     spin_tick = 0
     pad_ax = 0
@@ -305,7 +347,8 @@ def run_scene(objs, models_by_base, nframes: int, dist: int = DIST0, pads=None,
             stride = 48 if (obj.flags & OBJ_FLAG_TEXTURED) else 32
             obj_words = []
             for k in range(obj.ntri):
-                w = obj_tri_record(M, L, dist, m[stride * k:stride * k + stride], k, obj)
+                w = obj_tri_record(M, L, dist, m[stride * k:stride * k + stride], k, obj,
+                                   near_clip=near_clip, z_near=z_near)
                 if w is not None:
                     obj_words += w
             words += obj_words
