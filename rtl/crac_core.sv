@@ -19,7 +19,9 @@ module crac_core #(
   parameter bit COMPUTE_EN    = 1'b0,
   parameter bit TENSOR_EN     = 1'b0,
   parameter bit RT_EN         = 1'b0,
-  parameter bit SHADER_MT_EN  = 1'b0
+  parameter bit SHADER_MT_EN  = 1'b0,
+  parameter bit MIPMAP_EN     = 1'b0,
+  parameter bit RT_FRAME_EN   = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -114,9 +116,10 @@ module crac_core #(
   logic        raw_go, raw_busy;
   logic [31:0] raw_op, raw_addr, raw_tx, raw_rx;
 
-  logic        x_req, x_we, x_geom, x_cp, x_copy, x_comp, x_mac, x_rt, x_geom_q, g_reg_wr;
+  logic        x_req, x_we, x_geom, x_cp, x_copy, x_comp, x_mac, x_rt, x_mip, x_geom_q, g_reg_wr;
   logic [11:0] x_addr;
   logic [31:0] x_wdata, x_rdata, g_reg_rdata, g_rd_q, cp_rdata, copy_rdata, comp_rdata, mac_rdata, rt_rdata;
+  logic [5:0]  mip_cfg;
   logic        csr_irq, cp_irq_ext, cp_busy, copy_busy, copy_done_evt;
   logic        comp_busy, comp_lsu_stall, comp_done_evt, mac_busy, mac_done_evt, rt_busy, rt_done_evt;
   logic        cp_csr_req, cp_csr_we, cp_csr_gnt, cp_csr_rvalid;
@@ -176,8 +179,9 @@ module crac_core #(
   assign x_comp   = COMPUTE_EN && (x_addr[11:5] == 7'b0011_010);
   assign x_mac    = TENSOR_EN  && (x_addr[11:5] == 7'b0011_011);
   assign x_rt     = RT_EN      && (x_addr[11:5] == 7'b0011_100);
+  assign x_mip    = MIPMAP_EN  && (x_addr == crac_pkg::CSR_MIP_CTRL);
   assign g_reg_wr = x_req && x_we && x_geom && (x_addr[7:6] == 2'b00);
-  assign ext_req  = x_req && !x_geom && !x_cp && !x_copy && !x_comp && !x_mac && !x_rt;
+  assign ext_req  = x_req && !x_geom && !x_cp && !x_copy && !x_comp && !x_mac && !x_rt && !x_mip;
   assign ext_we   = x_we;
   assign ext_addr = x_addr;
   assign ext_wdata = x_wdata;
@@ -208,16 +212,20 @@ module crac_core #(
   assign obj_csr_mux = (x_addr[7:5] == 3'b010) ? obj_csr_rdata : obj_ctrl_rdata;
 
   always_ff @(posedge clk_core or negedge rst_core_n)
-    if (!rst_core_n) begin x_geom_q <= 1'b0; g_rd_q <= '0; end
-    else if (x_req) begin
-      x_geom_q <= x_geom || x_cp || x_copy || x_comp || x_mac || x_rt;
-      if (x_cp)        g_rd_q <= cp_rdata;
-      else if (x_copy) g_rd_q <= copy_rdata;
-      else if (x_comp) g_rd_q <= comp_rdata;
-      else if (x_mac)  g_rd_q <= mac_rdata;
-      else if (x_rt)   g_rd_q <= rt_rdata;
-      else if (x_addr[7:6] != 2'b00) g_rd_q <= obj_csr_mux;
-      else g_rd_q <= (x_addr == crac_pkg::CSR_BOOT_STATUS) ? {24'd0, boot_status} : g_reg_rdata;
+    if (!rst_core_n) begin x_geom_q <= 1'b0; g_rd_q <= '0; mip_cfg <= 6'b000_11_0; end
+    else begin
+      if (MIPMAP_EN && x_req && x_we && x_mip) mip_cfg <= x_wdata[5:0];
+      if (x_req) begin
+        x_geom_q <= x_geom || x_cp || x_copy || x_comp || x_mac || x_rt || x_mip;
+        if (x_cp)        g_rd_q <= cp_rdata;
+        else if (x_copy) g_rd_q <= copy_rdata;
+        else if (x_comp) g_rd_q <= comp_rdata;
+        else if (x_mac)  g_rd_q <= mac_rdata;
+        else if (x_rt)   g_rd_q <= rt_rdata;
+        else if (x_mip)  g_rd_q <= {26'd0, mip_cfg};
+        else if (x_addr[7:6] != 2'b00) g_rd_q <= obj_csr_mux;
+        else g_rd_q <= (x_addr == crac_pkg::CSR_BOOT_STATUS) ? {24'd0, boot_status} : g_reg_rdata;
+      end
     end
   assign x_rdata = x_geom_q ? g_rd_q : ext_rdata;
 
@@ -432,17 +440,18 @@ module crac_core #(
   logic [7:0]  r_len, r_wdata;
   logic        tex_frame_clr, tex_req_v, tex_resp_v, tex_busy, raster_sh_active;
   logic [7:0]  tex_u, tex_v;
+  logic [1:0]  tex_lod;
   logic [3:0]  tex_data;
   raster_top #(.SHADER_EN(SHADER_EN), .UV_EN(STAGE_B_EN), .TEX_EN(STAGE_B_EN),
-               .SCREENDOOR_EN(SCREENDOOR_EN)) u_raster (
+               .SCREENDOOR_EN(SCREENDOOR_EN), .MIPMAP_EN(MIPMAP_EN)) u_raster (
     .clk(clk_core), .rst_n(rst_core_n), .run, .swap_ack, .frame_done,
     .shader_prog, .shader_len, .frame_num(frame_lsb),
     .busy(raster_busy), .at_hdr(raster_at_hdr), .dbg_sh_active(raster_sh_active), .cycles(raster_cycles),
     .back_base(front ? fb0_base : fb1_base), .z_base, .clear_color_en(ctrl[4]), .clear_z_en(ctrl[5]),
     .clear_color(ctrl[15:12]), .clear_z(ctrl[23:16]),
-    .bayer2_en(raster_opt[0]), .tex_jitter_en(raster_opt[1]), .sd_cfg(screendoor),
+    .bayer2_en(raster_opt[0]), .tex_jitter_en(raster_opt[1]), .sd_cfg(screendoor), .mip_cfg(mip_cfg),
     .rf_valid(!rf_empty), .rf_data(rf_rdata), .rf_ready(rf_pop),
-    .tex_frame_clear(tex_frame_clr), .tex_req_valid(tex_req_v), .tex_u(tex_u), .tex_v(tex_v),
+    .tex_frame_clear(tex_frame_clr), .tex_req_valid(tex_req_v), .tex_u(tex_u), .tex_v(tex_v), .tex_lod(tex_lod),
     .tex_resp_valid(tex_resp_v), .tex_data(tex_data),
     .req_valid(m_valid[1]), .req_ready(m_ready[1]), .req_we(r_we), .req_addr(r_addr), .req_len(r_len),
     .wdata(r_wdata), .wready(m_wready[1]), .rdata(m_rdata), .rvalid(m_rvalid[1]), .done(m_done[1]));
@@ -485,10 +494,10 @@ module crac_core #(
   logic [24:0] t_m_addr;
   logic [7:0]  t_m_len;
   generate if (STAGE_B_EN) begin : g_tex
-    tex_fetch #(.TEX_CACHE_EN(TEX_CACHE_EN)) u_tex (
+    tex_fetch #(.TEX_CACHE_EN(TEX_CACHE_EN), .MIPMAP_EN(MIPMAP_EN)) u_tex (
       .clk(clk_core), .rst_n(rst_core_n), .frame_clear(tex_frame_clr), .tiled_en(tex_tiled_en),
       .req_valid(tex_req_v), .tex_base(obj_tex_base),
-      .req_u(tex_u + anim_scroll_u), .req_v(tex_v + anim_scroll_v),
+      .req_u(tex_u + anim_scroll_u), .req_v(tex_v + anim_scroll_v), .req_lod(tex_lod),
       .resp_valid(tex_resp_v), .texel_data(tex_data), .busy(tex_busy),
       .m_req_valid(t_m_valid), .m_req_ready(t_m_ready), .m_req_addr(t_m_addr), .m_req_len(t_m_len),
       .m_rvalid(t_m_rvalid), .m_rdata(m_p4_rdata), .m_done(t_m_done)
@@ -497,7 +506,7 @@ module crac_core #(
     assign tex_resp_v = 1'b0; assign tex_data = 4'd0; assign tex_busy = 1'b0;
     assign t_m_valid = 1'b0; assign t_m_addr = '0; assign t_m_len = '0;
     logic unused_tex;
-    assign unused_tex = ^{tex_frame_clr, tex_tiled_en, tex_req_v, tex_u, tex_v, t_m_ready, t_m_rvalid, t_m_done};
+    assign unused_tex = ^{tex_frame_clr, tex_tiled_en, tex_req_v, tex_u, tex_v, tex_lod, t_m_ready, t_m_rvalid, t_m_done};
   end endgenerate
 
   // Command processor (optional, off by default)
@@ -593,7 +602,7 @@ module crac_core #(
   logic [24:0] rt_m_addr;
   logic [7:0]  rt_m_len, rt_m_wdata;
   generate if (RT_EN) begin : g_rt
-    rt_unit u_rt (
+    rt_unit #(.RT_FRAME_EN(RT_FRAME_EN)) u_rt (
       .clk(clk_core), .rst_n(rst_core_n),
       .csr_wr(x_req && x_we && x_rt), .csr_addr(x_addr), .csr_wdata(x_wdata), .csr_rdata(rt_rdata),
       .busy(rt_busy), .done_evt(rt_done_evt),
