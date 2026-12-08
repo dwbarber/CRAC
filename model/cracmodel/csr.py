@@ -34,5 +34,7 @@ CSR = dict(
     RT_CAM_BASE=0x398, RT_SPAN=0x39C,
     # Mipmap LOD control
     MIP_CTRL=0x3A0,
+    # Overlay plane (OVERLAY_EN)
+    OVL_CTRL=0x3A4, OVL_BASE=0x3A8, OVL_WIN=0x3AC, OVL_STATUS=0x3B0,
 )
 CRAC_ID = 0x43524143
