@@ -4,7 +4,8 @@
 `default_nettype none
 module tb_croc_real #(
   parameter int unsigned GpioCount     = 32,
-  parameter bit          FULL_FEATURES = 1'b0
+  parameter bit          FULL_FEATURES = 1'b0,
+  parameter int          STAGE         = 0
 );
   import croc_pkg::*;
   import tb_croc_pkg::*;
@@ -93,7 +94,8 @@ module tb_croc_real #(
   crac_user_domain #(
     .GpioCount       ( GpioCount       ),
     .NumExternalIrqs ( NumExternalIrqs ),
-    .FULL_FEATURES   ( FULL_FEATURES   )
+    .FULL_FEATURES   ( FULL_FEATURES   ),
+    .STAGE           ( STAGE           )
   ) i_user (
     .clk_i              ( sys_clk          ),
     .ref_clk_i          ( ref_clk          ),
