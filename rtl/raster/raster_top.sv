@@ -373,7 +373,7 @@ module raster_top #(
     shader_core u_sh (.clk, .rst_n, .start(sh_go), .prog(shader_prog), .len(shader_len),
       .shade(idxn[sh_i]), .x(8'(xl + {5'd0, sh_i})), .y(y[7:0]), .z8(z8n[sh_i]), .tri_id, .frame(frame_num),
       .u(UV_EN ? u8n[sh_i] : 8'd0), .v(UV_EN ? v8n[sh_i] : 8'd0),
-      .texel(TEX_EN ? sh_texel : 4'd0),
+      .texel(tex_span_en ? sh_texel : 4'd0),            // untextured triangles read 0, never a stale texel
       .busy(sh_busy), .done(sh_done), .color(sh_color));
   end else begin : g_nosh
     assign sh_busy = 1'b0; assign sh_done = 1'b0; assign sh_color = 4'd0;
