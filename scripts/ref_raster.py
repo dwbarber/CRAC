@@ -44,9 +44,9 @@ def fx(v: str) -> int:
     return q & 0xFFFF
 
 
-def parse_scene(path):
-    """-> (clear_colour, record words incl. END_FRAME, triangle count)."""
-    clear, words, ntri = None, [], 0
+def parse_scene_opts(path):
+    """-> (clear_colour, record words incl. END_FRAME, triangle count, screendoor_csr)."""
+    clear, sd_csr, words, ntri = None, None, [], 0
     for lineno, line in enumerate(Path(path).read_text().splitlines(), 1):
         tok = line.split()
         if not tok or tok[0].startswith("#"):
@@ -55,6 +55,17 @@ def parse_scene(path):
             if tok[0] == "clear":
                 if clear is None:
                     clear = int(tok[1]) & 15
+                continue
+            if tok[0] == "screendoor":
+                if sd_csr is None:
+                    if len(tok) < 2:
+                        raise SceneError("screendoor needs mask [pal]")
+                    mask = int(tok[1], 0) & 0xFFFF
+                    if len(tok) >= 3:
+                        pal = int(tok[2], 0) & 15
+                        sd_csr = (1 << 20) | (pal << 16) | mask
+                    else:
+                        sd_csr = mask
                 continue
             if tok[0] == "gtri":
                 if len(tok) < 13:
@@ -75,7 +86,13 @@ def parse_scene(path):
         words += record.tri_words(h, vs)
         ntri += 1
     words.append(record.end_frame_word())
-    return (0 if clear is None else clear), words, ntri
+    return (0 if clear is None else clear), words, ntri, (0 if sd_csr is None else sd_csr)
+
+
+def parse_scene(path):
+    """-> (clear_colour, record words incl. END_FRAME, triangle count)."""
+    clear, words, ntri, _ = parse_scene_opts(path)
+    return clear, words, ntri
 
 
 def rgb888(codes: np.ndarray) -> np.ndarray:
@@ -86,9 +103,11 @@ def rgb888(codes: np.ndarray) -> np.ndarray:
 
 def render(path):
     """-> (240x320 palette indices, triangle count)."""
-    clear, words, ntri = parse_scene(path)
+    clear, words, ntri, sd_csr = parse_scene_opts(path)
     frames = raster.split_frames(words)
-    img, _ = raster.Renderer(clear_color=clear, clear_color_en=True, clear_z_en=False).frame(frames[0])
+    img, _ = raster.Renderer(
+        clear_color=clear, clear_color_en=True, clear_z_en=False, screendoor=sd_csr
+    ).frame(frames[0])
     return img, ntri
 
 

@@ -59,13 +59,14 @@ module top_raster #(
     .clk(clk_core), .rst_n(rst_core_n),
     .sck_div, .sample_dly, .cs_gap(4'd1), .burst_cap(8'd0), .flash_quad(1'b0), .cap_eff,
     .req_valid(m_valid), .req_ready(m_ready), .req_we(m_we), .req_addr(m_addr), .req_len(m_len),
-    .wdata(m_wdata), .wready(m_wready), .rdata(m_rdata), .rvalid(m_rvalid), .done(m_done),
+    .wdata(m_wdata), .wready(m_wready), .rdata(m_rdata), .rdata1(), .rvalid(m_rvalid), .rvalid_bus1(), .done(m_done),
     .raw_go(1'b0), .raw_cs(2'd0), .raw_cmd(8'd0), .raw_cmd_q(1'b0),
     .raw_addr_en(1'b0), .raw_addr_q(1'b0), .raw_mode_en(1'b0), .raw_data_q(1'b0),
     .raw_we(1'b0), .raw_addr(24'd0), .raw_mode(8'd0), .raw_dummy(4'd0),
     .raw_nbytes(3'd0), .raw_tx(32'd0), .raw_rx, .raw_busy,
     .mem_ready, .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
-    .sck, .cs_n, .sd_o, .sd_oe, .sd_i);
+    .sck, .cs_n, .sd_o, .sd_oe, .sd_i,
+    .sck1(), .cs1_n(), .sd1_o(), .sd1_oe(), .sd1_i(4'd0), .dbg_port_busy());
 
   // ---------------- Front / back buffer swap at vsync
   logic front, swap_pending, frame_done, swap_ack, front_next, evt_vsync;
@@ -171,13 +172,13 @@ module top_raster #(
   raster_top #(.SHADER_EN(1'b1)) u_raster (
     .clk(clk_core), .rst_n(rst_core_n), .run(raster_run), .swap_ack, .frame_done,
     .shader_prog(256'd0), .shader_len(6'd0), .frame_num(8'd0),
-    .busy(raster_busy), .at_hdr(), .cycles(raster_cycles),
+    .busy(raster_busy), .at_hdr(), .dbg_sh_active(), .cycles(raster_cycles),
     .back_base(front ? crac_mem_pkg::FB0_DEFAULT : crac_mem_pkg::FB1_DEFAULT),
     .z_base(crac_mem_pkg::Z_DEFAULT),
     .clear_color_en(1'b1), .clear_z_en(1'b0), .clear_color(cur_clear), .clear_z(8'hFF),
-    .bayer2_en(1'b0), .tex_jitter_en(1'b0),
+    .bayer2_en(1'b0), .tex_jitter_en(1'b0), .sd_cfg(21'd0), .mip_cfg(6'd0),
     .rf_valid, .rf_data(rom_word), .rf_ready,
-    .tex_frame_clear(), .tex_req_valid(), .tex_u(), .tex_v(), .tex_resp_valid(1'b0), .tex_data(4'd0),
+    .tex_frame_clear(), .tex_req_valid(), .tex_u(), .tex_v(), .tex_lod(), .tex_resp_valid(1'b0), .tex_data(4'd0),
     .req_valid(m_valid[1]), .req_ready(m_ready[1]), .req_we(r_we), .req_addr(r_addr), .req_len(r_len),
     .wdata(r_wdata), .wready(m_wready[1]), .rdata(m_rdata), .rvalid(m_rvalid[1]), .done(m_done[1]));
   assign m_we[1]             = r_we;

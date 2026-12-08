@@ -10,7 +10,20 @@ module crac_top #(
   parameter bit STAGE_B_EN = 1'b1,
   parameter int PAD_HALF   = F_CORE_MHZ * 3,
   parameter int PAD_POLL   = F_CORE_MHZ * 1000,
-  parameter int PAL_RGB_BITS = 6
+  parameter int PAL_RGB_BITS = 6,
+  parameter bit SCREENDOOR_EN = 1'b0,
+  parameter bit PERF_EN       = 1'b0,
+  parameter bit TEX_CACHE_EN  = 1'b0,
+  parameter bit PSRAM_BUS2_EN = 1'b0,
+  parameter bit ANIM_EN       = 1'b0,
+  parameter bit CMDPROC_EN    = 1'b0,
+  parameter bit COPY_EN       = 1'b0,
+  parameter bit COMPUTE_EN    = 1'b0,
+  parameter bit TENSOR_EN     = 1'b0,
+  parameter bit RT_EN         = 1'b0,
+  parameter bit SHADER_MT_EN  = 1'b0,
+  parameter bit MIPMAP_EN     = 1'b0,
+  parameter bit RT_FRAME_EN   = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -53,6 +66,11 @@ module crac_top #(
   output logic [3:0]       qspi_sd_o,
   output logic [3:0]       qspi_sd_oe,
   input  wire logic [3:0]  qspi_sd_i,
+  output logic             qspi1_sck,
+  output logic             qspi1_cs_n,
+  output logic [3:0]       qspi1_sd_o,
+  output logic [3:0]       qspi1_sd_oe,
+  input  wire logic [3:0]  qspi1_sd_i,
   output logic             vga_hs_n,
   output logic             vga_vs_n,
   output logic             vga_de,
@@ -92,7 +110,9 @@ module crac_top #(
   // Core GPU
   crac_core #(.F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .ASSERT_NO_UNDERRUN(ASSERT_NO_UNDERRUN),
               .SHADER_EN(SHADER_EN), .GEOM_EN(GEOM_EN), .STAGE_B_EN(STAGE_B_EN),
-              .PAL_RGB_BITS(PAL_RGB_BITS)) u_core (
+              .PAL_RGB_BITS(PAL_RGB_BITS), .SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN),
+              .TEX_CACHE_EN(TEX_CACHE_EN), .PSRAM_BUS2_EN(PSRAM_BUS2_EN), .ANIM_EN(ANIM_EN),
+              .CMDPROC_EN(CMDPROC_EN), .COPY_EN(COPY_EN), .COMPUTE_EN(COMPUTE_EN), .TENSOR_EN(TENSOR_EN), .RT_EN(RT_EN), .SHADER_MT_EN(SHADER_MT_EN), .MIPMAP_EN(MIPMAP_EN), .RT_FRAME_EN(RT_FRAME_EN)) u_core (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .csr_req(c_req), .csr_gnt(c_gnt), .csr_we(c_we), .csr_addr(c_addr), .csr_wdata(c_wdata),
     .csr_rvalid(c_rvalid), .csr_rdata(c_rdata), .irq,
@@ -105,6 +125,7 @@ module crac_top #(
     .p4_rvalid, .p4_done, .mem_rdata,
     .force_bars, .btn_pause, .btn_step, .btn_next,
     .qspi_sck, .qspi_cs_n, .qspi_sd_o, .qspi_sd_oe, .qspi_sd_i,
+    .qspi1_sck, .qspi1_cs_n, .qspi1_sd_o, .qspi1_sd_oe, .qspi1_sd_i,
     .vga_hs_n, .vga_vs_n, .vga_de, .vga_rgb, .dbg_ids, .dbg_frame_done, .dbg_underrun);
 endmodule
 `default_nettype wire
