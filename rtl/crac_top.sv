@@ -122,6 +122,7 @@ module crac_top #(
   localparam bit P_TEX_CACHE  = TEX_CACHE_EN  | ST_C;
   localparam bit P_MIPMAP     = MIPMAP_EN     | ST_C;
   localparam bit P_ANIM       = ANIM_EN       | ST_C;
+  localparam bit P_NEAR_CLIP  = NEAR_CLIP_EN  | ST_C;
   localparam bit P_CMDPROC    = CMDPROC_EN    | ST_D;
   localparam bit P_COPY       = COPY_EN       | ST_D;
   localparam bit P_OVERLAY    = OVERLAY_EN    | ST_D;
@@ -141,7 +142,7 @@ module crac_top #(
               .CMDPROC_EN(P_CMDPROC), .COPY_EN(P_COPY), .COMPUTE_EN(P_COMPUTE), .TENSOR_EN(P_TENSOR), .RT_EN(P_RT),
               .SHADER_MT_EN(P_SHADER_MT), .MIPMAP_EN(P_MIPMAP), .RT_FRAME_EN(P_RT_FRAME),
               .OVERLAY_EN(P_OVERLAY), .OVL_BPP(P_OVL_BPP), .OVL_REPLAY(OVL_REPLAY),
-              .NEAR_CLIP_EN(NEAR_CLIP_EN)) u_core (
+              .NEAR_CLIP_EN(P_NEAR_CLIP)) u_core (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .csr_req(c_req), .csr_gnt(c_gnt), .csr_we(c_we), .csr_addr(c_addr), .csr_wdata(c_wdata),
     .csr_rvalid(c_rvalid), .csr_rdata(c_rdata), .irq,
