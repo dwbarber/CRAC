@@ -5,7 +5,8 @@
 module crac_user_domain import user_pkg::*; import croc_pkg::*; #(
   parameter int unsigned GpioCount       = 16,
   parameter int unsigned NumExternalIrqs = 4,
-  parameter bit          FULL_FEATURES   = 1'b0
+  parameter bit          FULL_FEATURES   = 1'b0,
+  parameter int          STAGE           = 0
 ) (
   // Croc CPU clock domain
   input  wire logic                        clk_i,
@@ -108,15 +109,19 @@ module crac_user_domain import user_pkg::*; import croc_pkg::*; #(
 
   assign user_design_obi_rsp.r.r_optional = 1'b0;
 
+  localparam bit USE_MANUAL = (STAGE == 0);
+  localparam bit ALL        = USE_MANUAL && FULL_FEATURES;
+
   crac_croc_top #(
     .T_PU_US     ( 1                       ),
     .BOOT_EN     ( 1'b0                    ),
-    .CMDPROC_EN  ( 1'b1                    ),
-    .COPY_EN     ( FULL_FEATURES           ),
-    .COMPUTE_EN  ( FULL_FEATURES           ),
-    .RT_EN       ( FULL_FEATURES           ),
-    .RT_FRAME_EN ( FULL_FEATURES           ),
-    .OVERLAY_EN  ( FULL_FEATURES           ),
+    .CMDPROC_EN  ( USE_MANUAL              ),
+    .COPY_EN     ( ALL                     ),
+    .COMPUTE_EN  ( ALL                     ),
+    .RT_EN       ( ALL                     ),
+    .RT_FRAME_EN ( ALL                     ),
+    .OVERLAY_EN  ( ALL                     ),
+    .STAGE       ( STAGE                   ),
     .BASE_ADDR   ( 32'h2000_1000           ),
     .ID_W        ( SbrObiCfg.IdWidth       ),
     .ASYNC_CDC   ( 1'b1                    )

@@ -91,7 +91,13 @@ def croc_flist(croc: Path, out_flist: Path) -> Path:
     return out_flist
 
 
-def build_sim(croc: Path, name: str, full_features: bool) -> Path:
+_SIM_CACHE: dict[tuple[str, bool, int], Path] = {}
+
+
+def build_sim(croc: Path, name: str, full_features: bool = False, stage: int = 0) -> Path:
+    key = (name, bool(full_features), int(stage))
+    if key in _SIM_CACHE and _SIM_CACHE[key].is_file():
+        return _SIM_CACHE[key]
     build = REPO / "build" / f"croc_real_{name}"
     build.mkdir(parents=True, exist_ok=True)
     exe = build / "Vtb_croc_real"
@@ -107,10 +113,11 @@ def build_sim(croc: Path, name: str, full_features: bool) -> Path:
         HERE / "crac_user_domain.sv",
         HERE / "tb_croc_real.sv",
     ]
+    jobs = os.environ.get("VERILATOR_JOBS", "0")
     cmd = [
         "verilator",
         "--binary", "--timing",
-        "-j", "0", "-O3",
+        "-j", jobs, "-O3",
         "-Wno-fatal", "-Wno-lint", "-Wno-style",
         "-Wno-BLKANDNBLK", "-Wno-WIDTHEXPAND", "-Wno-WIDTHTRUNC",
         "-Wno-WIDTHCONCAT", "-Wno-ASCRANGE", "-Wno-MULTIDRIVEN",
@@ -118,6 +125,7 @@ def build_sim(croc: Path, name: str, full_features: bool) -> Path:
         "--top-module", "tb_croc_real",
         "--Mdir", str(build),
         f"-GFULL_FEATURES={int(full_features)}",
+        f"-GSTAGE={int(stage)}",
         "-f", str(flist),
         *map(str, srcs),
         "-o", str(exe),
@@ -125,6 +133,7 @@ def build_sim(croc: Path, name: str, full_features: bool) -> Path:
     res = subprocess.run(cmd, cwd=build, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"verilator build failed:\n{res.stderr[-4000:]}\n{res.stdout[-4000:]}")
+    _SIM_CACHE[key] = exe
     return exe
 
 
@@ -187,16 +196,18 @@ def read_memh_bytes(path: Path) -> bytes:
     return bytes(out)
 
 
-def test_croc_real_obi_probe():
+@pytest.mark.parametrize("stage", [0, 4, 5])
+def test_croc_real_obi_probe(stage):
     croc = require_tools()
-    exe = build_sim(croc, "base", full_features=False)
-    run_dir = REPO / "build" / "croc_real_run_obi_probe"
+    sim_name = "base" if stage == 0 else f"stage{stage}"
+    exe = build_sim(croc, sim_name, full_features=False, stage=stage)
+    run_dir = REPO / "build" / f"croc_real_run_obi_probe_s{stage}"
     hex_path = build_fw(run_dir, "obi_probe", [HERE / "obi_probe.c"], [REPO / "sw/fw"])
     res = run_sim(
         exe, run_dir,
         [f"+binary={hex_path}", "+jtag_sba_check=1", "+jtag_sba_stress=1", "+max_us=10000"],
     )
-    print(f"[croc_real] obi_probe: {res}")
+    print(f"[croc_real] obi_probe (STAGE={stage}): {res}")
     assert res["jtag_crac_id"] == 0x43524143, f"JTAG SBA CRAC_ID={res['jtag_crac_id']:#010x}"
     assert res["jtag_stress_bad"] == 0, f"concurrent JTAG SBA errors: {res['jtag_stress_bad']}"
     assert res["jtag_stress_ok"] >= 1, "expected >=1 concurrent JTAG SBA read during CVE2 burst"
@@ -209,13 +220,15 @@ def test_croc_real_obi_probe():
     assert res["irq_rises"] >= 1, "expected at least 1 cpu_irq rising edge"
 
 
-def test_croc_real_boot_ring():
+@pytest.mark.parametrize("stage", [0, 4, 5])
+def test_croc_real_boot_ring(stage):
     croc = require_tools()
-    exe = build_sim(croc, "base", full_features=False)
-    run_dir = REPO / "build" / "croc_real_run_boot_ring"
+    sim_name = "base" if stage == 0 else f"stage{stage}"
+    exe = build_sim(croc, sim_name, full_features=False, stage=stage)
+    run_dir = REPO / "build" / f"croc_real_run_boot_ring_s{stage}"
     hex_path = build_fw(run_dir, "boot_ring", [REPO / "sw/fw/boot_ring.c"], [REPO / "sw/fw"])
     res = run_sim(exe, run_dir, [f"+binary={hex_path}", "+dump_fb=1", "+max_us=30000"])
-    print(f"[croc_real] boot_ring: {res}")
+    print(f"[croc_real] boot_ring (STAGE={stage}): {res}")
     assert res["exit_code"] == 0, f"EOC exit_code={res['exit_code']}"
     assert res["sentinel"] == 0x600DF00D, f"sentinel={res['sentinel']:#010x}"
     assert res["obi_proto_errs"] == 0, f"OBI protocol monitor errors: {res['obi_proto_errs']}"
