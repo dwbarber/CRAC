@@ -6,7 +6,8 @@ module top_gpu #(
   parameter int T_PU_US  = 160,
   parameter int PAD_HALF   = 150,
   parameter int PAD_POLL   = 50_000,
-  parameter bit STAGE_B_EN = 1'b1
+  parameter bit STAGE_B_EN = 1'b1,
+  parameter int STAGE      = 0          // crac_pkg::STAGE_* profile; make bit TOP=top_gpu STAGE=3
 ) (
   input  wire logic       clk,
   input  wire logic       btnC, btnU, btnD, btnL, btnR,
@@ -120,7 +121,7 @@ module top_gpu #(
   logic        irq, hs_n, vs_n, de, frame_done, underrun, boot_done;
   logic [11:0] rgb;
   crac_top #(.F_CORE_MHZ(50), .T_PU_US(T_PU_US), .PAD_HALF(PAD_HALF), .PAD_POLL(PAD_POLL),
-             .STAGE_B_EN(STAGE_B_EN), .PAL_RGB_BITS(12)) u_core (
+             .STAGE_B_EN(STAGE_B_EN), .PAL_RGB_BITS(12), .STAGE(STAGE)) u_core (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .host_req(csr_req), .host_gnt(csr_gnt), .host_we(csr_we), .host_addr(csr_addr), .host_wdata(csr_wdata),
     .host_rvalid(csr_rvalid), .host_rdata(csr_rdata), .irq,

@@ -278,7 +278,7 @@ void crac_dispatch(crac_ring_t *r, const crac_dispatch_t *d)
     crac_rb_set_reg(r, CRAC_CSR_COMP_BASE1, d->base1);
     crac_rb_set_reg(r, CRAC_CSR_COMP_ARG01, ((uint32_t)d->arg[1] << 16) | d->arg[0]);
     crac_rb_set_reg(r, CRAC_CSR_COMP_ARG23, ((uint32_t)d->arg[3] << 16) | d->arg[2]);
-    crac_rb_set_reg(r, CRAC_CSR_COMP_CTRL, CRAC_COMP_DONE | CRAC_COMP_GO);
+    crac_rb_set_reg(r, CRAC_CSR_COMP_CTRL, CRAC_COMP_DONE | CRAC_COMP_GO | CRAC_COMP_CTRL_EXTRA);
     crac_rb_wait_idle(r, CRAC_BUSY_COMPUTE);
 }
 

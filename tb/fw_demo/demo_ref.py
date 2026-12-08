@@ -34,16 +34,20 @@ def _u16(v: int) -> int:
     return v & 0xFFFF
 
 
-def overlay(*texts) -> bytes:
+def overlay(*texts, bpp: int = 2) -> bytes:
     """Overlay buffer after the given (col, row, text) draws (each demo_caption clears its row first)."""
     buf = ov.new_buffer()
     for col, row, text in texts:
         buf[row * 1024:(row + 1) * 1024] = bytes(1024)
-        ov.draw_text(buf, col, row, text)
+        ov.draw_text(buf, col, row, text, bpp=bpp)
     return bytes(buf)
 
 
-def ref_mandel_zoom() -> dict:
+def font(bpp: int = 2) -> dict:
+    return {ov.OVL_FONT_OFF: ov.font_image(bpp)}
+
+
+def ref_mandel_zoom(bpp: int = 2) -> dict:
     p = gh.MANDEL
     mem = bytearray(0x10_0000)
     prog = cm.build_mandelbrot_kernel()
@@ -63,11 +67,11 @@ def ref_mandel_zoom() -> dict:
     last = f"MANDELBROT ZOOM x{1 << (p['ZOOMS'] - 1)}"
     nscr = p["ZOOMS"] * tw * th
     return dict(
-        preload=dict(FONT), w0=p["ZOOMS"], w1=total, fences=p["ZOOMS"] + 1,
+        preload=font(bpp), w0=p["ZOOMS"], w1=total, fences=p["ZOOMS"] + 1,
         dumps=[FB0_DUMP, OVL_DUMP, ("scratch", p["SCRATCH_OFF"], p["SCRATCH_OFF"] + nscr - 1)],
         want={"fb0": bytes(mem[FB0_OFF:FB0_OFF + FB_BYTES]),
               "scratch": bytes(mem[p["SCRATCH_OFF"]:p["SCRATCH_OFF"] + nscr]),
-              "ovl": overlay((p["CAPTION_COL"], p["CAPTION_ROW"], last))},
+              "ovl": overlay((p["CAPTION_COL"], p["CAPTION_ROW"], last), bpp=bpp)},
         iters=[np.frombuffer(bytes(mem[p["SCRATCH_OFF"] + k * tw * th:p["SCRATCH_OFF"] + (k + 1) * tw * th]),
                              np.uint8) for k in range(p["ZOOMS"])])
 
@@ -96,11 +100,11 @@ def ref_blur() -> dict:
         blur=cm.blur3x3_ref(img, 2, 1, 2 * gw, gh_))
 
 
-def ref_story(model: sm.StoryModel | None = None) -> dict:
+def ref_story(model: sm.StoryModel | None = None, bpp: int = 2) -> dict:
     m = sm.build() if model is None else model
     text, mem = sm.generate_mac(m)
     assert text == sm.generate_ref(m)
-    pre = dict(FONT)
+    pre = font(bpp)
     pre.update(m.image())
     nwords = (sm.N_TOKENS + 4) // 4
     tbytes = text.encode().ljust(4 * nwords, b"\0")
@@ -110,7 +114,7 @@ def ref_story(model: sm.StoryModel | None = None) -> dict:
         preload=pre, w0=sm.N_TOKENS, w1=int(logits.max()) & 0xFFFFFFFF, fences=2 * sm.N_TOKENS + 1, text=text,
         dumps=[OVL_DUMP, ("text", sm.TEXT_OFF, sm.TEXT_OFF + len(tbytes) - 1),
                ("bufs", sm.X_OFF, sm.Y2_OFF + 4 * v - 1)],
-        want={"ovl": overlay((1, 1, "INT8 MAC STORY"), (1, 3, sm.PHRASE[:2] + text)),
+        want={"ovl": overlay((1, 1, "INT8 MAC STORY"), (1, 3, sm.PHRASE[:2] + text), bpp=bpp),
               "text": tbytes, "bufs": bytes(mem[sm.X_OFF:sm.Y2_OFF + 4 * v])})
 
 
@@ -135,6 +139,30 @@ def ref_pong(nframes: int = PONG_FRAMES, script: int = PONG_SCRIPT) -> dict:
         frames.append(fb)
     return dict(preload={}, w0=(g.ball_x & 0xFFFF) | (g.ball_y << 16), w1=g.p1_y | (g.p2_y << 16),
                 fences=nframes + 1, dumps=[], want={}, frames=frames, game=g)
+
+
+STAGE_D = 4              # crac_pkg::STAGE_D
+STAGE_E = 5              # crac_pkg::STAGE_E
+
+
+def ref_stage_e(name: str) -> dict:
+    """sw/demos/{mandel_zoom,story}_e.c on the Stage E profile: same results, 1 bpp captions."""
+    ref = {"mandel_zoom_e": ref_mandel_zoom, "story_e": ref_story}[name](bpp=1)
+    ref["stage"] = STAGE_E
+    return ref
+
+
+def ref_stage_d(nframes: int = PONG_FRAMES, script: int = PONG_SCRIPT) -> dict:
+    """sw/demos/stage_d.c: the pong frames plus the 1 bpp HUD line of the last frame; status word 1 is
+    PERF_RASTER_CYC (checked for range, not bit-exact: the model is not cycle accurate)."""
+    ref = ref_pong(nframes, script)
+    g = ref["game"]
+    buf = ov.new_buffer()
+    ov.draw_text(buf, 1, 0, f"P1 {g.score1 % 10}  P2 {g.score2 % 10}  FRAME {(nframes - 1) % 10}", bpp=1)
+    ref.update(preload={ov.OVL_FONT_OFF: ov.font_image(1)}, w1=None, fences=nframes + 2,  # + finish before the perf read
+               dumps=[OVL_DUMP], want={"ovl": bytes(buf)},
+               stage=STAGE_D)
+    return ref
 
 
 def ref_vtx_cull() -> dict:

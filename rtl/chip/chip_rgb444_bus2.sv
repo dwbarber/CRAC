@@ -5,7 +5,8 @@
 module chip_rgb444_bus2 #(
   parameter bit SCREENDOOR_EN = 1'b0,
   parameter bit PERF_EN       = 1'b0,
-  parameter bit TEX_CACHE_EN  = 1'b0
+  parameter bit TEX_CACHE_EN  = 1'b0,
+  parameter int STAGE         = 0           // crac_pkg::STAGE_*: 6 = Stage F pad ring
 ) (
   input  wire top_0, top_1, top_2, top_3, top_4, top_5,
   output wire top_6, top_7,
@@ -32,7 +33,7 @@ module chip_rgb444_bus2 #(
   logic [11:0] rgb;
 
   crac_chip_core_bus2 #(.PAL_RGB_BITS(12), .SCREENDOOR_EN(SCREENDOOR_EN),
-                        .PERF_EN(PERF_EN), .TEX_CACHE_EN(TEX_CACHE_EN), .PSRAM_BUS2_EN(1'b1)) u_core (
+                        .PERF_EN(PERF_EN), .TEX_CACHE_EN(TEX_CACHE_EN), .PSRAM_BUS2_EN(1'b1), .STAGE(STAGE)) u_core (
     .clk_core, .rst_n, .clk_pix, .scan_mode, .scan_en, .tdi, .tdo, .irq,
     .spi_sck, .spi_cs_n, .spi_mosi, .spi_miso, .pad_latch, .pad_clk, .pad_data,
     .qspi_sck, .qspi_cs_n, .qspi_sd_o(sd_o), .qspi_sd_oe(sd_oe), .qspi_sd_i(sd_i),

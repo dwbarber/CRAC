@@ -221,8 +221,8 @@ module compute_core #(
           crac_pkg::CSR_COMP_BASE1: if (!busy) base1 <= csr_wdata[24:0];
           crac_pkg::CSR_COMP_ARG01: if (!busy) begin arg0 <= csr_wdata[15:0]; arg1 <= csr_wdata[31:16]; end
           crac_pkg::CSR_COMP_ARG23: if (!busy) begin arg2 <= csr_wdata[15:0]; arg3 <= csr_wdata[31:16]; end
-          crac_pkg::CSR_COMP_PIDX:  pidx <= csr_wdata[5:0];
-          crac_pkg::CSR_COMP_PDATA: begin
+          crac_pkg::CSR_COMP_PIDX:  if (!busy) pidx <= csr_wdata[5:0];
+          crac_pkg::CSR_COMP_PDATA: if (!busy) begin      // the running kernel's program is read-only
             if (pidx < PROG_DEPTH[5:0]) prog[pidx] <= csr_wdata[15:0];
             pidx <= pidx + 6'd1;
           end

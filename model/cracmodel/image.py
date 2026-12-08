@@ -141,8 +141,11 @@ def pack_texture_4bpp(src, palette=None) -> bytes:
     return ((odd << 4) | even).astype(np.uint8).tobytes()
 
 
-def render_v2_frames(img: bytes, nframes: int = 1, pads=None, uv_en: bool = True, tex_cache: int = 1):
-    """Render nframes of a parsed v2 CRAC image bit-exact against Stage B RTL (incl. per-obj tex_base)."""
+def render_v2_frames(img: bytes, nframes: int = 1, pads=None, uv_en: bool = True, tex_cache: int = 1,
+                     tex_jitter: bool = False, screendoor: int = 0, mip_cfg: int = 0, tex_tiled: bool = False):
+    """Render nframes of a parsed v2 CRAC image bit-exact against Stage B RTL (incl. per-obj tex_base).
+    screendoor / mip_cfg / tex_tiled: CSR_SCREENDOOR, CSR_MIP_CTRL[5:0] and RASTER_OPT[2] held for the
+    whole run (the Stage C chip profile; 0 = the parent behaviour)."""
     p = parse(img)
     models_by_base = {o.model_base: p["payload"][o.model_base - 0x1040000:] for o in p["objs"]}
     per_frame_objs = geom.run_scene(p["objs"], models_by_base, nframes, dist=p["dist"],
@@ -159,7 +162,8 @@ def render_v2_frames(img: bytes, nframes: int = 1, pads=None, uv_en: bool = True
             for h, vs in record.parse(ow):
                 if h.op == record.OP_TRI:
                     raster.draw(h, vs, col, rnd.z, (rnd.prog, rnd.plen, rnd.nframe), uv_en,
-                                tex_mem=(p["textures"] or None), tex_base=tbase, tex_bpp=4, tex_cache=tex_cache)
+                                tex_mem=(p["textures"] or None), tex_base=tbase, tex_bpp=4, tex_cache=tex_cache,
+                                tex_jitter=tex_jitter, screendoor=screendoor, tex_tiled=tex_tiled, mip_cfg=mip_cfg)
         frames.append(col.copy())
         rnd.back ^= 1
         rnd.nframe += 1
@@ -752,3 +756,195 @@ def build_scene_v2(objs, models_bytes: bytes, textures: bytes = b"", dist=geom.D
     assert len(hdr) == 64
     tbl = b"".join(o.pack() for o in objs[:16]).ljust(512, b"\0")
     return hdr + tbl + models_bytes + textures
+
+
+# ---------------------------------------------------------------- texture showcase scene
+# 5x7 bitmap glyphs (deterministic, no font files): each row is 5 bits, MSB = left column.
+_GLYPHS = {
+    "C": (0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E), "R": (0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11),
+    "A": (0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11), "T": (0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04),
+    "S": (0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E), "M": (0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11),
+    "N": (0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11), "G": (0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F),
+    "P": (0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10), "U": (0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E),
+    "0": (0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E), "1": (0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E),
+    "2": (0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F), "6": (0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E),
+    "8": (0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E), " ": (0,) * 7,
+}
+
+def _stamp_text(idx, text, x0, y0, px, color, shadow=None):
+    """Draw text into an index array with px x px pixels per glyph dot (optional 1-dot drop shadow)."""
+    for k, ch in enumerate(text):
+        g = _GLYPHS[ch]
+        for r, bits in enumerate(g):
+            for c in range(5):
+                if (bits >> (4 - c)) & 1:
+                    x, y = x0 + (k * 6 + c) * px, y0 + r * px
+                    if shadow is not None:
+                        idx[y + px // 2:y + px + px // 2, x + px // 2:x + px + px // 2] = shadow
+                    idx[y:y + px, x:x + px] = color
+    return idx
+
+def _ri(ramp, level):
+    """Texel index for TEX_4BPP_SHADE: ramp (0 grey, 1 red, 2 green, 3 blue) x shade 0..3."""
+    return (ramp << 2) | level
+
+def make_atlas_texture() -> np.ndarray:
+    """256x256 index atlas, four 128x128 tiles: bricks | CRAC label / UV grid | target rings."""
+    yy, xx = np.mgrid[0:128, 0:128]
+    # Q0 bricks: red bricks, grey mortar, staggered rows, a little per-brick variation
+    row = yy // 16
+    bx = (xx + (row & 1) * 16) // 32
+    mortar = ((yy % 16) < 2) | (((xx + (row & 1) * 16) % 32) < 2)
+    var = ((bx * 5 + row * 3) % 3 == 0)
+    edge = ((yy % 16) == 2) | (((xx + (row & 1) * 16) % 32) == 2)
+    q0 = np.where(mortar, _ri(0, 1), np.where(edge, _ri(1, 3), np.where(var, _ri(1, 1), _ri(1, 2))))
+    # Q1 label: blue plate, light border, "CRAC" with a shadow
+    q1 = np.full((128, 128), _ri(3, 1))
+    q1[(xx < 6) | (xx >= 122) | (yy < 6) | (yy >= 122)] = _ri(0, 3)
+    q1[(xx == 6) | (xx == 121) | (yy == 6) | (yy == 121)] = _ri(3, 0)
+    _stamp_text(q1, "CRAC", 18, 36, 4, _ri(0, 3), shadow=_ri(3, 0))
+    _stamp_text(q1, "GPU", 38, 78, 3, _ri(1, 3))
+    # Q2 UV grid: green checker of 16-texel cells with grid lines every 32 texels
+    chk = ((xx >> 4) ^ (yy >> 4)) & 1
+    q2 = np.where(chk == 1, _ri(2, 2), _ri(2, 1))
+    q2[((xx % 32) == 0) | ((yy % 32) == 0)] = _ri(0, 3)
+    q2[(xx == 127) | (yy == 127)] = _ri(0, 3)
+    # Q3 target rings: alternating red / grey rings around a blue bullseye
+    rr = np.sqrt((xx - 63.5) ** 2 + (yy - 63.5) ** 2)
+    ring = (rr // 10).astype(int)
+    q3 = np.where(ring % 2 == 0, _ri(1, 2), _ri(0, 3))
+    q3[rr < 10] = _ri(3, 2)
+    q3[rr >= 60] = _ri(0, 0)
+    out = np.zeros((256, 256), np.uint8)
+    out[:128, :128], out[:128, 128:], out[128:, :128], out[128:, 128:] = q0, q1, q2, q3
+    return out
+
+def make_chip_texture() -> np.ndarray:
+    """256x256 index texture of a QFN-style package top: dark body, gold-ish pins, CRAC marking.
+    Rows 0..31 also hold a pin strip used by the slab's side faces."""
+    yy, xx = np.mgrid[0:256, 0:256]
+    out = np.full((256, 256), _ri(0, 0), np.uint8)
+    body = (xx >= 20) & (xx < 236) & (yy >= 20) & (yy < 236)
+    out[body] = _ri(0, 1)
+    # pins on all four edges: 12 per side
+    pitch = 18
+    on_pin = ((xx - 20) % pitch < 10) & (xx >= 20) & (xx < 236)
+    on_pin_v = ((yy - 20) % pitch < 10) & (yy >= 20) & (yy < 236)
+    out[(yy < 16) & on_pin] = _ri(1, 3)
+    out[(yy >= 240) & on_pin] = _ri(1, 3)
+    out[(xx < 16) & on_pin_v] = _ri(1, 3)
+    out[(xx >= 240) & on_pin_v] = _ri(1, 3)
+    # pin-1 dot and marking
+    out[((xx - 44) ** 2 + (yy - 44) ** 2) < 64] = _ri(0, 3)
+    _stamp_text(out, "CRAC", 69, 70, 5, _ri(0, 3))
+    _stamp_text(out, "TSMC 180", 81, 130, 2, _ri(0, 2))
+    _stamp_text(out, "2026", 105, 156, 2, _ri(0, 2))
+    # die-window hint: a small blue square of "silicon"
+    die = (xx >= 160) & (xx < 208) & (yy >= 184) & (yy < 220)
+    out[die] = np.where(((xx[die] >> 2) ^ (yy[die] >> 2)) & 1, _ri(3, 2), _ri(3, 1))
+    return out
+
+def _box_uv_mesh(sx, sy, sz):
+    v, t, _ = bake.cube()
+    return v * np.array([sx, sy, sz]), t, None
+
+def _quad_uvs(u0, v0, u1, v1, rot=0):
+    q = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+    q = q[rot:] + q[:rot]
+    return [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]
+
+def tex_showcase_scene(spin=True):
+    """3-object textured scene, two texture slots: atlas cube (four atlas tiles), CRAC chip slab
+    (slot 1), brick pyramid. Every face uses a sub-rectangle of a 256x256 texture."""
+    from . import shader as _sh
+    atlas, chip = make_atlas_texture(), make_chip_texture()
+    textures = pack_texture_4bpp(atlas) + pack_texture_4bpp(chip)
+    m_cube, m_slab, m_pyr = _showcase_models()
+    b0 = 0x1040000
+    b1, b2 = b0 + len(m_cube), b0 + len(m_cube) + len(m_slab)
+    fl = geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_TEXTURED | geom.OBJ_FLAG_PAD | (geom.OBJ_FLAG_SPIN if spin else 0)
+    objs = [
+        geom.ObjEntry(model_base=b0, ntri=len(m_cube) // 48, flags=fl, pos=(0, 50, 0), scale=240,
+                      ax=232, ay=16, sp_ax=0, sp_ay=4, tex_base_u16=0),
+        geom.ObjEntry(model_base=b1, ntri=len(m_slab) // 48, flags=fl, pos=(300, -170, 40), scale=170,
+                      ax=40, ay=200, sp_ax=0, sp_ay=252, tex_base_u16=256),
+        geom.ObjEntry(model_base=b2, ntri=len(m_pyr) // 48, flags=fl, pos=(-300, -150, 40), scale=190,
+                      ax=8, ay=0, sp_ax=0, sp_ay=8, tex_base_u16=0),
+    ]
+    return build_scene_v2(objs, m_cube + m_slab + m_pyr, textures=textures, shader=_sh.TEX_4BPP_SHADE)
+
+
+# Stage C chip profile (crac_pkg::STAGE_C) demo settings: 50 % checker screen-door on palette base 5 only,
+# mipmaps on (max LOD 3, bias 0), 4x4 tiled texture layout + cache.
+STAGE_C_SCREENDOOR = 0x5A5A | (5 << 16) | (1 << 20)
+STAGE_C_MIP_CFG = 0x07
+STAGE_C_GLASS_PAL = 5
+
+
+def stage_c_scene(spin=True, tiled=True):
+    """Stage C demo: the texture showcase objects with 4-level mip chains (atlas chain at RAM B +0,
+    chip chain at +0xAA00), a large receding textured floor (mip LOD changes with distance), and an
+    untextured glass slab on palette base STAGE_C_GLASS_PAL for the screen-door mask. tiled=True stores
+    every level in the 4x4 tiled layout (RASTER_OPT[2])."""
+    from . import shader as _sh
+    from . import mipmap
+    chain_a, _ = mipmap.build_mip_chain(make_atlas_texture(), tiled=tiled)
+    chain_c, _ = mipmap.build_mip_chain(make_chip_texture(), tiled=tiled)
+    tb_chip = len(chain_a) >> 7                          # 0xAA00 / 128
+    m_cube, m_slab, m_pyr = _showcase_models()
+    floor_uvs = []
+    for q in range(6):                                   # top face: UV grid tile, other faces: brick tile
+        floor_uvs += _quad_uvs(0, 128, 127.75, 255.75) if q == 3 else _quad_uvs(0, 0, 15.75, 15.75)
+    m_floor = model_bytes_uv(_box_uv_mesh(1.0, 0.02, 1.0), np.array(floor_uvs), scale=1.0, pal_base=0,
+                             gouraud=True, dither=False, shader=True)
+    m_glass = model_bytes(_box_uv_mesh(0.9, 0.7, 0.04), scale=1.0, pal_base=STAGE_C_GLASS_PAL, ramp_log2=1,
+                          gouraud=False, dither=False)
+    models = [m_cube, m_slab, m_pyr, m_floor, m_glass]
+    bases = [0x1040000]
+    for m in models[:-1]:
+        bases.append(bases[-1] + len(m))
+    sp = geom.OBJ_FLAG_SPIN if spin else 0
+    ft = geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_TEXTURED | geom.OBJ_FLAG_PAD | sp
+    objs = [
+        geom.ObjEntry(model_base=bases[0], ntri=len(m_cube) // 48, flags=ft, pos=(0, 60, 60), scale=200,
+                      ax=232, ay=16, sp_ax=0, sp_ay=4, tex_base_u16=0),
+        geom.ObjEntry(model_base=bases[1], ntri=len(m_slab) // 48, flags=ft, pos=(300, -40, 60), scale=150,
+                      ax=40, ay=200, sp_ax=0, sp_ay=252, tex_base_u16=tb_chip),
+        geom.ObjEntry(model_base=bases[2], ntri=len(m_pyr) // 48, flags=ft, pos=(-300, -40, 60), scale=160,
+                      ax=8, ay=0, sp_ax=0, sp_ay=8, tex_base_u16=0),
+        geom.ObjEntry(model_base=bases[3], ntri=len(m_floor) // 48,
+                      flags=geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_TEXTURED, pos=(0, -200, 200), scale=380,
+                      ax=230, ay=0, sp_ax=0, sp_ay=0, tex_base_u16=0),
+        geom.ObjEntry(model_base=bases[4], ntri=len(m_glass) // 32, flags=geom.OBJ_FLAG_VISIBLE | sp,
+                      pos=(-60, 40, -150), scale=330, ax=0, ay=20, sp_ax=0, sp_ay=2, tex_base_u16=0),
+    ]
+    return build_scene_v2(objs, b"".join(models), textures=chain_a + chain_c, shader=_sh.TEX_4BPP_SHADE)
+
+
+def _showcase_models():
+    """Textured models of tex_showcase_scene: atlas cube, chip slab, brick pyramid (48 B triangles)."""
+    H = 127.75                                           # stay inside a 128-texel tile
+    # (tile u, tile v, corner rotation) per bake.cube() quad: x-, x+, y-, y+, z-, z+
+    tiles = [(0, 0, 0), (128, 0, 3), (0, 128, 0), (128, 128, 0), (128, 0, 3), (0, 0, 0)]
+    cube_uvs = []
+    for (tu, tv, rot) in tiles:
+        cube_uvs += _quad_uvs(tu, tv, tu + H, tv + H, rot)
+    m_cube = model_bytes_uv(bake.cube(), np.array(cube_uvs), scale=0.62, pal_base=0, gouraud=True,
+                            dither=False, shader=True)
+    # chip slab: bake.cube() quads are x-, x+, y-, y+, z-, z+; y is the thin axis (top/bottom = package face)
+    slab_uvs = []
+    for q in range(6):
+        if q in (2, 3):
+            slab_uvs += _quad_uvs(0, 0, 255.99, 255.99)
+        else:
+            slab_uvs += _quad_uvs(20, 0, 236, 15.75)    # pin strip
+    m_slab = model_bytes_uv(_box_uv_mesh(1.0, 0.16, 1.0), np.array(slab_uvs), scale=0.75, pal_base=0,
+                            gouraud=True, dither=False, shader=True)
+    # pyramid: square base (y = -1) + apex; sides use the brick tile, base the grid tile
+    pv = np.array([[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1], [0, 1, 0]], float)
+    pt = np.array([(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4), (0, 2, 1), (0, 3, 2)])
+    side = [(0, H), (H, H), (H / 2, 0)]
+    p_uvs = [side] * 4 + [[(0, 128), (H, 128 + H), (H, 128)], [(0, 128), (0, 128 + H), (H, 128 + H)]]
+    m_pyr = model_bytes_uv((pv, pt, None), np.array(p_uvs), scale=0.6, pal_base=0, gouraud=True,
+                           dither=False, shader=True)
+    return m_cube, m_slab, m_pyr

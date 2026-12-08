@@ -26,7 +26,9 @@ if {$top eq "top_raster"} {
 read_verilog -sv $srcs
 read_xdc $xdc
 
-synth_design -top $top -part $part
+set generics {}
+if {[info exists ::env(STAGE)] && $::env(STAGE) ne ""} { lappend generics -generic STAGE=$::env(STAGE) }
+synth_design -top $top -part $part {*}$generics
 opt_design
 place_design
 route_design

@@ -23,14 +23,17 @@ def build_sim(name, defines):
 
 def sim(name, img: bytes, script, nframes, pad=True, handover=0, bake_words=None,
         flip_at=0, flip_obj_ctrl=0x0000_0D01, table1_bytes=None,
-        stage_b_en=1, assert_no_underrun=0):
+        stage_b_en=1, assert_no_underrun=0, stage=0, host_init=()):
     build = build_sim(name, [
         f"-GNFRAMES={nframes}", f"-GPAD_CONNECTED={int(pad)}",
         f"-GHANDOVER_AT={handover}", f"-GFLIP_AT={flip_at}",
         f"-GFLIP_OBJ_CTRL=32'h{flip_obj_ctrl:08x}",
         f"-GSTAGE_B_EN={int(stage_b_en)}",
         f"-GASSERT_NO_UNDERRUN={int(assert_no_underrun)}",
+        f"-GSTAGE={stage}", f"-GN_INIT={len(host_init)}",
     ])
+    if host_init:
+        (build / "host_init.mem").write_text("".join(f"{a:08x}\n{d:08x}\n" for a, d in host_init))
     if bake_words:
         display.write_memh(record.to_bytes(bake_words), str(build / "bake.mem"))
     if table1_bytes is not None:
@@ -265,6 +268,18 @@ def test_chip_stage_b_textured_demo():
     check_frames(build, want, nf)
 
 
+def test_chip_stage_b_tex_showcase():
+    """Texture showcase (tools/tex_demo.py): atlas sub-rectangles, two texture slots, rotated UVs,
+    full-range 0..255.99 UVs, bit-exact on the full chip with no scanout underruns."""
+    nf = 2
+    img = image.tex_showcase_scene()
+    build, lines = sim("b2_tex_showcase", img, [], nf, pad=False, assert_no_underrun=1)
+    assert field(lines, "boot") == "01"
+    assert int(field(lines, "underruns")) == 0
+    want = image.render_v2_frames(img, nframes=nf, pads=[(0, False)] * nf)
+    check_frames(build, want, nf)
+
+
 def test_chip_stage_a_regression_stage_b_off():
     """B3: STAGE_B_EN=0 preserves exact Stage A behavior on v1 cube image."""
     nf = 2
@@ -370,3 +385,49 @@ def test_chip_stage_b_heavy_tex_stall_no_underrun():
     assert int(field(lines, "underruns")) == 0
     want = image.render_v2_frames(img, nframes=nf, pads=[(0, False)] * nf)
     check_frames(build, want, nf)
+
+
+STAGE_C = 3     # crac_pkg::STAGE_C
+
+
+def test_chip_stage_c_profile_idle_matches_showcase():
+    """Stage C profile (screen-door, perf, tiled cache, mipmaps, animation built in) with every feature
+    CSR at reset: the texture showcase frames equal the parent's golden frames."""
+    nf = 2
+    img = image.tex_showcase_scene()
+    build, lines = sim("c_idle_showcase", img, [], nf, pad=False, assert_no_underrun=1, stage=STAGE_C)
+    assert field(lines, "boot") == "01"
+    assert int(field(lines, "underruns")) == 0
+    want = image.render_v2_frames(img, nframes=nf, pads=[(0, False)] * nf)
+    check_frames(build, want, nf)
+
+
+def test_chip_stage_c_demo():
+    """Stage C demo on the full chip: mip-chained tiled textures with the tile cache, a receding mipmapped
+    floor (LOD 0..3 in use), a screen-door glass slab on palette base 5, perf counters on. Frames are
+    bit-exact with the golden model; no scanout underruns."""
+    from cracmodel.csr import CSR
+    nf = 2
+    img = image.stage_c_scene()
+    init = [(CSR["SCREENDOOR"], image.STAGE_C_SCREENDOOR), (CSR["MIP_CTRL"], image.STAGE_C_MIP_CFG),
+            (CSR["RASTER_OPT"], 1 << 2), (CSR["PERF_CTRL"], 1)]
+    build, lines = sim("c_demo", img, [], nf, pad=False, assert_no_underrun=1, stage=STAGE_C, host_init=init)
+    assert field(lines, "boot") == "01"
+    assert any(l.startswith("host_init 4") for l in lines), lines
+    assert int(field(lines, "underruns")) == 0
+    want = image.render_v2_frames(img, nframes=nf, pads=[(0, False)] * nf, screendoor=image.STAGE_C_SCREENDOOR,
+                                  mip_cfg=image.STAGE_C_MIP_CFG, tex_tiled=True)
+    check_frames(build, want, nf)
+    perf = [int(x) for x in next(l for l in lines if l.startswith("perf ")).split()[1:]]
+    raster_cyc = sum(int(l.split()[5]) for l in lines if l.startswith("frame "))
+    assert perf[0] == raster_cyc, (perf[0], raster_cyc)        # PERF_RASTER_CYC = raster busy clocks
+    # Same scene with linear textures and the tile cache off: identical frames, more texel stall.
+    img_lin = image.stage_c_scene(tiled=False)
+    init_lin = [(a, d) for a, d in init if a != CSR["RASTER_OPT"]] + [(CSR["RASTER_OPT"], 0)]
+    build_l, lines_l = sim("c_demo_lin", img_lin, [], nf, pad=False, assert_no_underrun=1, stage=STAGE_C,
+                           host_init=init_lin)
+    check_frames(build_l, want, nf)
+    perf_l = [int(x) for x in next(l for l in lines_l if l.startswith("perf ")).split()[1:]]
+    print(f"stage C demo, {nf} frames [sim]: raster {perf[0]} / {perf_l[0]} core clk, texel stall "
+          f"{perf[2]} / {perf_l[2]} (tiled cache / linear), raster speedup {perf_l[0] / perf[0]:.2f}x")
+    assert perf[2] < perf_l[2]

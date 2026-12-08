@@ -29,6 +29,22 @@ module csr_cdc #(
   input  wire logic        core_irq
 );
   generate if (ASYNC_CDC) begin : g_async
+    // Reset contract: the handshake toggles of both domains reset together. Either domain's reset
+    // asserts the bridge reset in both domains (asynchronously) and each domain releases it through its
+    // own rst_sync, so req_tog and ack_tog always restart equal: no spurious transaction after a CPU-only
+    // reset and no replay of the last CPU write after a GPU-only reset. The command payload is not reset
+    // (it is only read while a toggle is outstanding), so an asynchronous CPU reset cannot tear a
+    // command the core side is sampling. pend/m_rvalid stay on rst_cpu_n: a transaction cut by a GPU
+    // reset completes (write dropped, read data undefined) instead of hanging the CPU, and new requests
+    // wait until the GPU side is out of reset.
+    logic rst_x_n, rx_cpu_n, rx_core_n;
+    assign rst_x_n = rst_cpu_n & rst_core_n;
+    rst_sync u_rx_cpu  (.clk(clk_cpu),  .arst_n(rst_x_n), .rst_n(rx_cpu_n));
+    rst_sync u_rx_core (.clk(clk_core), .arst_n(rst_x_n), .rst_n(rx_core_n));
+    // Same release as rx_cpu_n, used as data (gates new grants while the bridge is in reset)
+    logic up_cpu;
+    rst_sync u_up_cpu  (.clk(clk_cpu),  .arst_n(rst_x_n), .rst_n(up_cpu));
+
     // CPU-side request registers (stable while pend == 1)
     logic        pend;
     logic        req_tog;
@@ -41,29 +57,34 @@ module csr_cdc #(
     logic [31:0] rsp_rdata;
 
     logic req_sync, ack_sync;
-    sync2 u_req_sync (.clk(clk_core), .rst_n(rst_core_n), .d(req_tog), .q(req_sync));
-    sync2 u_ack_sync (.clk(clk_cpu),  .rst_n(rst_cpu_n),  .d(ack_tog), .q(ack_sync));
-    sync2 u_irq_sync (.clk(clk_cpu),  .rst_n(rst_cpu_n),  .d(core_irq), .q(cpu_irq));
+    sync2 u_req_sync (.clk(clk_core), .rst_n(rx_core_n), .d(req_tog), .q(req_sync));
+    sync2 u_ack_sync (.clk(clk_cpu),  .rst_n(rx_cpu_n),  .d(ack_tog), .q(ack_sync));
+    sync2 u_irq_sync (.clk(clk_cpu),  .rst_n(rst_cpu_n), .d(core_irq), .q(cpu_irq));
 
-    assign m_gnt = m_req && !pend && (req_tog == ack_sync);
+    assign m_gnt = m_req && !pend && up_cpu && (req_tog == ack_sync);
+
+    always_ff @(posedge clk_cpu or negedge rx_cpu_n) begin
+      if (!rx_cpu_n) req_tog <= 1'b0;
+      else if (m_gnt) req_tog <= ~req_tog;
+    end
+
+    always_ff @(posedge clk_cpu) begin
+      if (m_gnt) begin
+        cmd_we    <= m_we;
+        cmd_addr  <= m_addr;
+        cmd_wdata <= m_wdata;
+      end
+    end
 
     always_ff @(posedge clk_cpu or negedge rst_cpu_n) begin
       if (!rst_cpu_n) begin
         pend      <= 1'b0;
-        req_tog   <= 1'b0;
-        cmd_we    <= 1'b0;
-        cmd_addr  <= 12'd0;
-        cmd_wdata <= 32'd0;
         m_rvalid  <= 1'b0;
         m_rdata   <= 32'd0;
       end else begin
         m_rvalid <= 1'b0;
         if (m_gnt) begin
           pend      <= 1'b1;
-          req_tog   <= ~req_tog;
-          cmd_we    <= m_we;
-          cmd_addr  <= m_addr;
-          cmd_wdata <= m_wdata;
         end else if (pend && (ack_sync == req_tog)) begin
           pend     <= 1'b0;
           m_rvalid <= 1'b1;
@@ -83,8 +104,8 @@ module csr_cdc #(
     assign s_addr  = cmd_addr;
     assign s_wdata = cmd_wdata;
 
-    always_ff @(posedge clk_core or negedge rst_core_n) begin
-      if (!rst_core_n) begin
+    always_ff @(posedge clk_core or negedge rx_core_n) begin
+      if (!rx_core_n) begin
         cst       <= C_IDLE;
         ack_tog   <= 1'b0;
         rsp_rdata <= 32'd0;

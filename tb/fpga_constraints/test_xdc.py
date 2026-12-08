@@ -84,3 +84,20 @@ def test_asic_cdc_sdc_present():
                 "*u_ctl_sync/meta_reg*", "*u_ocfg_sync/meta_reg*",
                 "*u_odrain_sync/meta_reg*", "*u_omiss_sync/u_sync/meta_reg*"):
         assert pat in sdc, f"syn/asic/crac_cdc.sdc: missing CDC pattern {pat}"
+
+
+def test_asic_cdc_sdc_croc_bridge():
+    """The csr_cdc constraints name instances and registers that exist in the RTL."""
+    sdc = (REPO / "syn/asic/crac_cdc.sdc").read_text()
+    bridge = (REPO / "rtl/croc/crac_croc_bridge.sv").read_text()
+    cdc = (REPO / "rtl/croc/csr_cdc.sv").read_text()
+    assert "csr_cdc #(.ASYNC_CDC(ASYNC_CDC)) u_cdc" in bridge
+    assert "u_strap_cpu" in bridge and "u_strap_core" in bridge
+    assert "g_async" in cdc
+    for reg in ("req_tog", "ack_tog", "cmd_we", "cmd_addr", "cmd_wdata", "rsp_rdata"):
+        assert f"*u_cdc/g_async/{reg}_reg*" in sdc, reg
+        assert f"logic" in cdc and reg in cdc, reg
+    for inst in ("u_req_sync", "u_ack_sync", "u_irq_sync", "u_rx_cpu", "u_rx_core", "u_up_cpu"):
+        assert f"*u_cdc/g_async/{inst}/" in sdc, inst
+        assert inst in cdc, inst
+    assert "set_clock_groups -asynchronous -group $c_cpu -group $c_core" in sdc
