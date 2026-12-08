@@ -1,4 +1,6 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Add-on `addon/16-mipmaps`: Per-Triangle Mipmaps (ECE574, WPI)
+
+> **Branch `addon/16-mipmaps`:** Adds `MIPMAP_EN` (`MIP_CTRL` CSR `0x3A0`) per-triangle mipmap LOD selection in `tex_fetch`.
 
 Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
