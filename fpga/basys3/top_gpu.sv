@@ -1,5 +1,6 @@
 // top_gpu.sv: Basys 3 full-GPU top-level instantiating 12-bit RGB444 crac_top, QSPI Pmod on JB,
-// 1 Mbaud UART CSR bridge, PRBS soak on P4, and button-to-SNES gamepad bridge (btnU/D/L/R + sw[3:1]).
+// 1 Mbaud UART CSR bridge, PRBS soak on P4, button-to-SNES gamepad bridge (btnU/D/L/R + sw[3:1]),
+// and an always-on FPS readout on the 7-segment display (seg7_fps).
 `default_nettype none
 module top_gpu #(
   parameter int BAUD_DIV = 50,
@@ -17,7 +18,10 @@ module top_gpu #(
   output logic            RsTx,
   inout  wire logic [7:0] JB,
   output logic      [3:0] vgaRed, vgaGreen, vgaBlue,
-  output logic            Hsync, Vsync
+  output logic            Hsync, Vsync,
+  output logic      [6:0] seg,
+  output logic            dp,
+  output logic      [3:0] an
 );
   logic clk_core, clk_pix, locked, rst_core_n, rst_pix_n;
   clocks u_clk (.clk100(clk), .rst(btnC), .clk_core, .clk_pix, .locked);
@@ -150,6 +154,10 @@ module top_gpu #(
 
   assign ram_a_ok = mem_ready && (dbg_ids[23:16] == 8'h5D);
   assign led      = {hb[24], ftog, locked, s_errors != 0, ram_a_ok, boot_done, mem_ready, underrun};
+
+  // Always-on frame rate (rendered frames per second) on the 4-digit 7-segment display
+  seg7_fps #(.CLK_HZ(50_000_000)) u_fps (
+    .clk(clk_core), .rst_n(rst_core_n), .frame_pulse(frame_done), .seg, .dp, .an);
 
   logic unused;
   assign unused = ^{irq, de, ext_wdata[31:25]};

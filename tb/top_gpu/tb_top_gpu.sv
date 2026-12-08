@@ -17,10 +17,13 @@ module tb_top_gpu #(
   wire  [7:0] JB;
   logic [3:0] vgaRed, vgaGreen, vgaBlue;
   logic       Hsync, Vsync;
+  logic [6:0] seg;
+  logic       dp;
+  logic [3:0] an;
 
   top_gpu #(.BAUD_DIV(50), .T_PU_US(2), .PAD_HALF(8), .PAD_POLL(400)) dut (
     .clk, .btnC, .btnU, .btnD, .btnL, .btnR, .sw, .led, .RsRx, .RsTx,
-    .JB, .vgaRed, .vgaGreen, .vgaBlue, .Hsync, .Vsync);
+    .JB, .vgaRed, .vgaGreen, .vgaBlue, .Hsync, .Vsync, .seg, .dp, .an);
 
   // ---------------- QSPI fakes on JB[7:0] = {CS2, CS1, SD3, SD2, SCK, SD1, SD0, CS0}
   logic [3:0] d_f, d_a, d_b, oe_f, oe_a, oe_b;
