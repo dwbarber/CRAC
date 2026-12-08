@@ -205,7 +205,7 @@ module crac_csr #(
           if (we) begin
             case (addr)
               crac_pkg::CSR_CTRL:        ctrl <= wdata;
-              crac_pkg::CSR_IRQ_STATUS:  irq_status <= irq_status & ~wdata;
+              crac_pkg::CSR_IRQ_STATUS:  irq_status <= (irq_status & ~wdata) | {29'd0, evt_underrun, evt_frame_done, evt_vsync};  // new events win over the W1C
               crac_pkg::CSR_IRQ_EN:      irq_en <= wdata;
               crac_pkg::CSR_SCK_DIV:     sck_div <= (wdata[3:0] == 4'd0) ? 4'd1 : ((wdata[3:0] > 4'd8) ? 4'd8 : wdata[3:0]);
               crac_pkg::CSR_SAMPLE_DLY:  sample_dly <= wdata[3:0];
