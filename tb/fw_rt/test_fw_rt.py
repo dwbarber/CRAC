@@ -8,6 +8,7 @@ import json
 import shutil
 import sys
 import time
+import pytest
 from pathlib import Path
 
 from common.run import REPO, run
@@ -27,7 +28,13 @@ def sources():
     return [*rtl, REPO / "sim/verilator/qspi_fake.sv", REPO / "tb/croc/rv32i_obi_cpu.sv", HERE / "tb_fw_rt.sv"]
 
 
-def test_fw_rt_scene_bit_exact():
+STAGE_F = 6     # crac_pkg::STAGE_F: RT unit + RT frame + 2 bpp overlay on top of Stage E
+
+
+@pytest.mark.parametrize("stage", [0, STAGE_F])
+def test_fw_rt_scene_bit_exact(stage):
+    """rt_scene.hex renders the RT frame bit-exact: on the all-features bench (stage 0) and on the
+    Stage F profile."""
     c = demo_cfg()
     fw_hex = REPO / "sw/demos/rt_scene.hex"
     assert fw_hex.exists(), "sw/demos/rt_scene.hex missing (make -C sw/demos)"
@@ -46,10 +53,11 @@ def test_fw_rt_scene_bit_exact():
         (b / "results.json").unlink(missing_ok=True)
 
     t0 = time.time()
-    sim = run("fw_rt", sources(), "tb_fw_rt", "cocotb_fw_rt", test_dir=HERE, prepare=prep)
+    sim = run("fw_rt" if stage == 0 else f"fw_rt_stage{stage}", sources(), "tb_fw_rt", "cocotb_fw_rt",
+              test_dir=HERE, prepare=prep, parameters={"STAGE": stage})
     res = json.loads((sim / "results.json").read_text())
     nspans = -(-c["H"] // c["SPAN_ROWS"])
-    print(f"fw_rt [sim]: {c['W']}x{c['H']} in {nspans} spans, {res['cyc']} core clk, "
+    print(f"fw_rt stage {stage} [sim]: {c['W']}x{c['H']} in {nspans} spans, {res['cyc']} core clk, "
           f"wall {time.time() - t0:.0f} s")
     assert res["sentinel"] == 0x600DF00D, f"sentinel {res['sentinel']:#x}"
     assert res["cp_ctrl"] & 0x8 == 0, f"cmd_proc err (CP_CTRL={res['cp_ctrl']:#x})"
