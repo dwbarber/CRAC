@@ -95,24 +95,6 @@ module crac_top #(
     .s_rdata(c_rdata));
   assign host_rdata = a_rdata;
 
-  // Flash boot FSM
-  logic        bm_valid, bm_ready, bm_we, bm_wready, bm_rvalid, bm_done;
-  logic        bm_fcopy_req, bm_fcopy_ack;
-  logic [24:0] bm_addr;
-  logic [7:0]  bm_len, bm_wdata, boot_status;
-  boot_fsm #(.EN(BOOT_EN), .COPY_EN(COPY_EN)) u_boot (.clk(clk_core), .rst_n(rst_core_n), .mem_ready, .boot_done,
-    .status(boot_status),
-    .csr_req(b_req), .csr_gnt(b_gnt), .csr_we(b_we), .csr_addr(b_addr), .csr_wdata(b_wdata), .csr_rvalid(b_rvalid),
-    .req_valid(bm_valid), .req_ready(bm_ready), .req_we(bm_we), .req_addr(bm_addr), .req_len(bm_len),
-    .wdata(bm_wdata), .wready(bm_wready), .rdata(mem_rdata), .rvalid(bm_rvalid), .mdone(bm_done),
-    .fcopy_req(bm_fcopy_req), .fcopy_ack(bm_fcopy_ack));
-
-  // SNES gamepad poller
-  logic [11:0] pad_btn;
-  logic        pad_present;
-  snes_pad #(.HALF(PAD_HALF), .POLL(PAD_POLL)) u_pad (.clk(clk_core), .rst_n(rst_core_n),
-    .pad_latch, .pad_clk, .pad_data, .btn(pad_btn), .present(pad_present));
-
   // Chip iteration profile: each named stage turns on its features on top of the *_EN parameters
   localparam bit ST_C = (STAGE >= crac_pkg::STAGE_C);
   localparam bit ST_D = (STAGE >= crac_pkg::STAGE_D);
@@ -133,6 +115,24 @@ module crac_top #(
   localparam bit P_RT_FRAME   = RT_FRAME_EN   | ST_F;
   localparam bit P_BUS2       = PSRAM_BUS2_EN;  // needs the bus-2 pads: STAGE_F builds use crac_chip_core_bus2
   localparam int P_OVL_BPP    = ST_F ? 2 : (ST_D ? 1 : OVL_BPP);
+
+  // Flash boot FSM
+  logic        bm_valid, bm_ready, bm_we, bm_wready, bm_rvalid, bm_done;
+  logic        bm_fcopy_req, bm_fcopy_ack;
+  logic [24:0] bm_addr;
+  logic [7:0]  bm_len, bm_wdata, boot_status;
+  boot_fsm #(.EN(BOOT_EN), .COPY_EN(P_COPY)) u_boot (.clk(clk_core), .rst_n(rst_core_n), .mem_ready, .boot_done,
+    .status(boot_status),
+    .csr_req(b_req), .csr_gnt(b_gnt), .csr_we(b_we), .csr_addr(b_addr), .csr_wdata(b_wdata), .csr_rvalid(b_rvalid),
+    .req_valid(bm_valid), .req_ready(bm_ready), .req_we(bm_we), .req_addr(bm_addr), .req_len(bm_len),
+    .wdata(bm_wdata), .wready(bm_wready), .rdata(mem_rdata), .rvalid(bm_rvalid), .mdone(bm_done),
+    .fcopy_req(bm_fcopy_req), .fcopy_ack(bm_fcopy_ack));
+
+  // SNES gamepad poller
+  logic [11:0] pad_btn;
+  logic        pad_present;
+  snes_pad #(.HALF(PAD_HALF), .POLL(PAD_POLL)) u_pad (.clk(clk_core), .rst_n(rst_core_n),
+    .pad_latch, .pad_clk, .pad_data, .btn(pad_btn), .present(pad_present));
 
   // Core GPU
   crac_core #(.F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .ASSERT_NO_UNDERRUN(ASSERT_NO_UNDERRUN),
