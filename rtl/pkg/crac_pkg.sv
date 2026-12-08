@@ -162,6 +162,11 @@ package crac_pkg;
   localparam logic [11:0] CSR_RT_SPAN        = 12'h39C;  // [7:0]=x0/2,[15:8]=y0,[23:16]=w/2,[31:24]=h
   // Mipmap LOD control (addon/16-mipmaps)
   localparam logic [11:0] CSR_MIP_CTRL       = 12'h3A0;  // [0]=mip_en,[2:1]=max_lod,[5:3]=lod_bias(s3)
+  // Overlay plane (addon/17-overlay, OVERLAY_EN); CTRL/BASE/WIN take effect at the next vsync
+  localparam logic [11:0] CSR_OVL_CTRL       = 12'h3A4;  // [0]=en,[2:1]=key,[19:4]=map (4b per value, v0 at [7:4])
+  localparam logic [11:0] CSR_OVL_BASE       = 12'h3A8;  // [24:7]=PSRAM base of overlay row 0 (128 B row stride)
+  localparam logic [11:0] CSR_OVL_WIN        = 12'h3AC;  // [7:0]=y0,[15:8]=h (source rows)
+  localparam logic [11:0] CSR_OVL_STATUS     = 12'h3B0;  // [15:0]=misses (RO, write clears),[16]=frame_on,[17]=dma_running
 
   localparam logic [31:0] CRAC_ID = 32'h4352_4143;       // "CRAC"
 

@@ -66,3 +66,21 @@ def test_pmod_order_matches_pmod_pinout():
     for line in ("assign JA[0] = cs_n[0];", "assign JA[3] = sck;", "assign JA[6] = cs_n[1];", "assign JA[7] = cs_n[2];",
                  "assign sd_i  = {JA[5], JA[4], JA[2], JA[1]};"):
         assert line in top, line
+
+
+@pytest.mark.parametrize("_,xdc", TOPS)
+def test_overlay_cdc_constraints_present(_, xdc):
+    txt = (REPO / xdc).read_text()
+    for pat in ("*u_ofifo/wgray_reg*", "*u_ofifo/wbin_reg*", "*u_ofifo/u_w2r/meta_reg*",
+                "*u_ofifo/rgray_reg*", "*u_ofifo/rbin_reg*", "*u_ofifo/u_r2w/meta_reg*",
+                "*u_ocfg_sync/meta_reg*", "*u_odrain_sync/meta_reg*", "*u_omiss_sync/u_sync/meta_reg*"):
+        assert pat in txt, f"{xdc}: missing overlay CDC constraint pattern {pat}"
+
+
+def test_asic_cdc_sdc_present():
+    sdc = (REPO / "syn/asic/crac_cdc.sdc").read_text()
+    for pat in ("*u_fifo/wgray_reg*", "*u_ofifo/wgray_reg*", "*u_ofifo/u_w2r/meta_reg*",
+                "*u_ofifo/rgray_reg*", "*u_ofifo/u_r2w/meta_reg*",
+                "*u_ctl_sync/meta_reg*", "*u_ocfg_sync/meta_reg*",
+                "*u_odrain_sync/meta_reg*", "*u_omiss_sync/u_sync/meta_reg*"):
+        assert pat in sdc, f"syn/asic/crac_cdc.sdc: missing CDC pattern {pat}"

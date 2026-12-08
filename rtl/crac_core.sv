@@ -21,7 +21,10 @@ module crac_core #(
   parameter bit RT_EN         = 1'b0,
   parameter bit SHADER_MT_EN  = 1'b0,
   parameter bit MIPMAP_EN     = 1'b0,
-  parameter bit RT_FRAME_EN   = 1'b0
+  parameter bit RT_FRAME_EN   = 1'b0,
+  parameter bit OVERLAY_EN    = 1'b0,
+  parameter int OVL_BPP       = 2,          // overlay plane: 2 bpp (default) or 1 bpp
+  parameter bit OVL_REPLAY    = 1'b1        // 1: replay line register; 0: refetch (OVL_BPP=1 only)
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -116,9 +119,10 @@ module crac_core #(
   logic        raw_go, raw_busy;
   logic [31:0] raw_op, raw_addr, raw_tx, raw_rx;
 
-  logic        x_req, x_we, x_geom, x_cp, x_copy, x_comp, x_mac, x_rt, x_mip, x_geom_q, g_reg_wr;
+  logic        x_req, x_we, x_geom, x_cp, x_copy, x_comp, x_mac, x_rt, x_mip, x_ovl, x_geom_q, g_reg_wr;
   logic [11:0] x_addr;
   logic [31:0] x_wdata, x_rdata, g_reg_rdata, g_rd_q, cp_rdata, copy_rdata, comp_rdata, mac_rdata, rt_rdata;
+  logic [31:0] ovl_rdata;
   logic [5:0]  mip_cfg;
   logic        csr_irq, cp_irq_ext, cp_busy, copy_busy, copy_done_evt;
   logic        comp_busy, comp_lsu_stall, comp_done_evt, mac_busy, mac_done_evt, rt_busy, rt_done_evt;
@@ -180,8 +184,11 @@ module crac_core #(
   assign x_mac    = TENSOR_EN  && (x_addr[11:5] == 7'b0011_011);
   assign x_rt     = RT_EN      && (x_addr[11:5] == 7'b0011_100);
   assign x_mip    = MIPMAP_EN  && (x_addr == crac_pkg::CSR_MIP_CTRL);
+  // 0x3A4-0x3B0: overlay plane (word-aligned only; unaligned falls through to crac_csr)
+  assign x_ovl    = OVERLAY_EN && (x_addr >= crac_pkg::CSR_OVL_CTRL) && (x_addr <= crac_pkg::CSR_OVL_STATUS)
+                 && (x_addr[1:0] == 2'b00);
   assign g_reg_wr = x_req && x_we && x_geom && (x_addr[7:6] == 2'b00);
-  assign ext_req  = x_req && !x_geom && !x_cp && !x_copy && !x_comp && !x_mac && !x_rt && !x_mip;
+  assign ext_req  = x_req && !x_geom && !x_cp && !x_copy && !x_comp && !x_mac && !x_rt && !x_mip && !x_ovl;
   assign ext_we   = x_we;
   assign ext_addr = x_addr;
   assign ext_wdata = x_wdata;
@@ -216,13 +223,14 @@ module crac_core #(
     else begin
       if (MIPMAP_EN && x_req && x_we && x_mip) mip_cfg <= x_wdata[5:0];
       if (x_req) begin
-        x_geom_q <= x_geom || x_cp || x_copy || x_comp || x_mac || x_rt || x_mip;
+        x_geom_q <= x_geom || x_cp || x_copy || x_comp || x_mac || x_rt || x_mip || x_ovl;
         if (x_cp)        g_rd_q <= cp_rdata;
         else if (x_copy) g_rd_q <= copy_rdata;
         else if (x_comp) g_rd_q <= comp_rdata;
         else if (x_mac)  g_rd_q <= mac_rdata;
         else if (x_rt)   g_rd_q <= rt_rdata;
         else if (x_mip)  g_rd_q <= {26'd0, mip_cfg};
+        else if (x_ovl)  g_rd_q <= ovl_rdata;
         else if (x_addr[7:6] != 2'b00) g_rd_q <= obj_csr_mux;
         else g_rd_q <= (x_addr == crac_pkg::CSR_BOOT_STATUS) ? {24'd0, boot_status} : g_reg_rdata;
       end
@@ -316,11 +324,69 @@ module crac_core #(
     end
   assign evt_frame_done = frame_done;
 
+  // Overlay plane CSRs (0x3A4-0x3B0) and the frame shadow handed to display_top (latched at vsync)
+  logic        ovl_underrun_evt, ovl_frame_on, ovl_running;
+  logic        sh_ovl_en;
+  logic [1:0]  sh_ovl_key;
+  logic [15:0] sh_ovl_map;
+  logic [24:7] sh_ovl_base;
+  logic [7:0]  sh_ovl_y0, sh_ovl_nrows;
+  generate if (OVERLAY_EN) begin : g_ovl_csr
+    logic        ovl_wr, ovl_en;
+    logic [1:0]  ovl_key;
+    logic [15:0] ovl_map;
+    logic [24:7] ovl_base;
+    logic [7:0]  ovl_y0, ovl_h, nrows_c;
+    logic [15:0] ovl_misses;
+    assign ovl_wr  = x_req && x_we && x_ovl;
+    assign nrows_c = (ovl_y0 >= 8'd240) ? 8'd0
+                   : ((ovl_h > 8'd240 - ovl_y0) ? 8'd240 - ovl_y0 : ovl_h);
+    always_ff @(posedge clk_core or negedge rst_core_n)
+      if (!rst_core_n) begin
+        sh_ovl_en <= 1'b0; sh_ovl_key <= 2'd0; sh_ovl_map <= 16'h7030;
+        sh_ovl_base <= crac_mem_pkg::OVL_BUF_DEFAULT[24:7]; sh_ovl_y0 <= 8'd0; sh_ovl_nrows <= 8'd240;
+      end else if (evt_vsync) begin
+        sh_ovl_en <= ovl_en && ctrl[2]; sh_ovl_key <= ovl_key; sh_ovl_map <= ovl_map;
+        sh_ovl_base <= ovl_base; sh_ovl_y0 <= ovl_y0; sh_ovl_nrows <= nrows_c;
+      end
+    always_ff @(posedge clk_core or negedge rst_core_n)
+      if (!rst_core_n) begin
+        ovl_en <= 1'b0; ovl_key <= 2'd0; ovl_map <= 16'h7030;
+        ovl_base <= crac_mem_pkg::OVL_BUF_DEFAULT[24:7]; ovl_y0 <= 8'd0; ovl_h <= 8'd240;
+        ovl_misses <= '0;
+      end else begin
+        if (ovl_wr && x_addr == crac_pkg::CSR_OVL_CTRL) begin
+          ovl_en <= x_wdata[0]; ovl_key <= x_wdata[2:1]; ovl_map <= x_wdata[19:4];
+        end
+        if (ovl_wr && x_addr == crac_pkg::CSR_OVL_BASE) ovl_base <= x_wdata[24:7];
+        if (ovl_wr && x_addr == crac_pkg::CSR_OVL_WIN) begin
+          ovl_y0 <= x_wdata[7:0]; ovl_h <= x_wdata[15:8];
+        end
+        if (ovl_wr && x_addr == crac_pkg::CSR_OVL_STATUS) ovl_misses <= '0;
+        else if (ovl_underrun_evt && ovl_misses != 16'hFFFF) ovl_misses <= ovl_misses + 1'b1;
+      end
+    always @(*) begin
+      case (x_addr[3:2])
+        2'b01:   ovl_rdata = {12'd0, ovl_map, 1'b0, ovl_key, ovl_en};          // 0x3A4
+        2'b10:   ovl_rdata = {7'd0, ovl_base, 7'd0};                           // 0x3A8
+        2'b11:   ovl_rdata = {16'd0, ovl_h, ovl_y0};                           // 0x3AC
+        default: ovl_rdata = {14'd0, ovl_running, ovl_frame_on, ovl_misses};   // 0x3B0
+      endcase
+    end
+  end else begin : g_no_ovl_csr
+    assign sh_ovl_en = 1'b0; assign sh_ovl_key = 2'd0; assign sh_ovl_map = 16'd0;
+    assign sh_ovl_base = '0; assign sh_ovl_y0 = 8'd0; assign sh_ovl_nrows = 8'd0;
+    assign ovl_rdata = 32'd0;
+    logic unused_ovl;
+    assign unused_ovl = ^{ovl_underrun_evt, ovl_frame_on, ovl_running};
+  end endgenerate
+
   // Display scanout (P0)
   logic [24:0] d_addr;
   logic [7:0]  d_len;
   logic        d_we;
-  display_top #(.ASSERT_NO_UNDERRUN(ASSERT_NO_UNDERRUN), .PAL_RGB_BITS(PAL_RGB_BITS)) u_disp (
+  display_top #(.ASSERT_NO_UNDERRUN(ASSERT_NO_UNDERRUN), .PAL_RGB_BITS(PAL_RGB_BITS),
+                .OVERLAY_EN(OVERLAY_EN), .OVL_BPP(OVL_BPP), .OVL_REPLAY(OVL_REPLAY)) u_disp (
     .clk_core, .rst_core_n, .scan_en(ctrl[2]), .test_pattern(ctrl[3] || force_bars),
     .scanline_en(disp_opt[0]), .soft_h_en(disp_opt[1]),
     .front_base(front_next ? fb1_base : fb0_base), .chunk(scan_chunk), .wm(scan_wm),
@@ -328,6 +394,9 @@ module crac_core #(
     .pal_lo_wr_en, .pal_lo_wr_idx, .pal_lo_wr_data, .vsync_evt(evt_vsync), .underrun_count,
     .req_valid(m_valid[0]), .req_ready(m_ready[0]), .req_we(d_we), .req_addr(d_addr), .req_len(d_len),
     .rvalid(m_rvalid[0]), .rdata(m_rdata), .done(m_done[0]),
+    .ovl_en(sh_ovl_en), .ovl_key(sh_ovl_key), .ovl_map(sh_ovl_map), .ovl_base(sh_ovl_base),
+    .ovl_y0(sh_ovl_y0), .ovl_h(sh_ovl_nrows),
+    .ovl_underrun_evt, .ovl_frame_on, .ovl_running,
     .clk_pix, .rst_pix_n, .hs_n(vga_hs_n), .vs_n(vga_vs_n), .de(vga_de), .rgb(vga_rgb));
   assign m_we[0] = d_we; assign m_addr[0*25 +: 25] = d_addr; assign m_len[0*8 +: 8] = d_len;
   assign m_wdata[0*8 +: 8] = 8'h00;

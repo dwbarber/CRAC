@@ -133,3 +133,35 @@ async def croc_fw_drives_ring_to_frame(dut):
         await Timer(20, "us")
     got = int(dut.sentinel.value)
     assert got == 0x600DF00D, f"firmware did not reach DONE_SENTINEL (got {got:#010x})"
+
+
+@cocotb.test(timeout_time=5, timeout_unit="ms")
+async def rv32i_cpu_run_and_dump(dut):
+    """Run standalone rv32i_obi_cpu until sentinel == 0x600DF00D (or 0xDEADxxxx), then dump requested words."""
+    import json
+
+    with open("expect.json") as f:
+        spec = json.load(f)
+
+    dut.rst_n.value = 0
+    dut.dbg_sram_idx.value = 0
+    await Timer(100, "ns")
+    dut.rst_n.value = 1
+
+    # Wait until sentinel reaches DONE (0x600DF00D) or error (0xDEADxxxx); note SRAM may start at 0xA5A5A5A5.
+    got = 0
+    for _ in range(2000):
+        await Timer(2, "us")
+        got = int(dut.sentinel.value)
+        if got == 0x600DF00D or (got >> 16) == 0xDEAD:
+            break
+    assert got == 0x600DF00D, f"CPU sentinel {got:#010x} != 0x600DF00D"
+
+    out = {}
+    for entry in spec["reads"]:
+        idx = entry["word_idx"]
+        dut.dbg_sram_idx.value = idx
+        await Timer(1, "ns")
+        out[str(idx)] = int(dut.dbg_sram_data.value)
+    with open("results.json", "w") as f:
+        json.dump({"sentinel": got, "words": out}, f)
