@@ -137,6 +137,22 @@ def ref_pong(nframes: int = PONG_FRAMES, script: int = PONG_SCRIPT) -> dict:
                 fences=nframes + 1, dumps=[], want={}, frames=frames, game=g)
 
 
+STAGE_D = 4              # crac_pkg::STAGE_D
+
+
+def ref_stage_d(nframes: int = PONG_FRAMES, script: int = PONG_SCRIPT) -> dict:
+    """sw/demos/stage_d.c: the pong frames plus the 1 bpp HUD line of the last frame; status word 1 is
+    PERF_RASTER_CYC (checked for range, not bit-exact: the model is not cycle accurate)."""
+    ref = ref_pong(nframes, script)
+    g = ref["game"]
+    buf = ov.new_buffer()
+    ov.draw_text(buf, 1, 0, f"P1 {g.score1 % 10}  P2 {g.score2 % 10}  FRAME {(nframes - 1) % 10}", bpp=1)
+    ref.update(preload={ov.OVL_FONT_OFF: ov.font_image(1)}, w1=None, fences=nframes + 2,  # + finish before the perf read
+               dumps=[OVL_DUMP], want={"ovl": bytes(buf)},
+               stage=STAGE_D)
+    return ref
+
+
 def ref_vtx_cull() -> dict:
     """Golden ref for sw/demos/vtx_cull.c (S5): compute vertex-transform + backface/frustum culling."""
     p = gh.VTX_CULL

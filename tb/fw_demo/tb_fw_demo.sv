@@ -5,7 +5,8 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_fw_demo #(
-  parameter int SRAM_WORDS = 1024
+  parameter int SRAM_WORDS = 1024,
+  parameter int STAGE      = 0      // 0: CMDPROC/COPY/COMPUTE/TENSOR/OVERLAY on; else crac_pkg::STAGE_* profile only
 ) (
   input  wire logic        rst_n,
   output logic [31:0]      sentinel,
@@ -49,8 +50,9 @@ module tb_fw_demo #(
   logic [5:0] rgb;
   logic [71:0] ids;
 
-  crac_croc_top #(.T_PU_US(1), .BOOT_EN(1'b0), .CMDPROC_EN(1'b1), .COPY_EN(1'b1), .COMPUTE_EN(1'b1),
-                  .TENSOR_EN(1'b1), .OVERLAY_EN(1'b1), .ASYNC_CDC(1'b1)) u_top (
+  localparam bit ALL = (STAGE == 0);
+  crac_croc_top #(.T_PU_US(1), .BOOT_EN(1'b0), .CMDPROC_EN(ALL), .COPY_EN(ALL), .COMPUTE_EN(ALL),
+                  .TENSOR_EN(ALL), .OVERLAY_EN(ALL), .ASYNC_CDC(1'b1), .STAGE(STAGE)) u_top (
     .clk_cpu, .rst_cpu_n, .croc_rst_strap(1'b0),
     .obi_req, .obi_gnt, .obi_we, .obi_be, .obi_addr, .obi_wdata, .obi_aid,
     .obi_rvalid, .obi_rdata, .obi_rid, .obi_err, .cpu_irq,
