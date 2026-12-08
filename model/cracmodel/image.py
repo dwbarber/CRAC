@@ -142,8 +142,10 @@ def pack_texture_4bpp(src, palette=None) -> bytes:
 
 
 def render_v2_frames(img: bytes, nframes: int = 1, pads=None, uv_en: bool = True, tex_cache: int = 1,
-                     tex_jitter: bool = False):
-    """Render nframes of a parsed v2 CRAC image bit-exact against Stage B RTL (incl. per-obj tex_base)."""
+                     tex_jitter: bool = False, screendoor: int = 0, mip_cfg: int = 0, tex_tiled: bool = False):
+    """Render nframes of a parsed v2 CRAC image bit-exact against Stage B RTL (incl. per-obj tex_base).
+    screendoor / mip_cfg / tex_tiled: CSR_SCREENDOOR, CSR_MIP_CTRL[5:0] and RASTER_OPT[2] held for the
+    whole run (the Stage C chip profile; 0 = the parent behaviour)."""
     p = parse(img)
     models_by_base = {o.model_base: p["payload"][o.model_base - 0x1040000:] for o in p["objs"]}
     per_frame_objs = geom.run_scene(p["objs"], models_by_base, nframes, dist=p["dist"],
@@ -161,7 +163,7 @@ def render_v2_frames(img: bytes, nframes: int = 1, pads=None, uv_en: bool = True
                 if h.op == record.OP_TRI:
                     raster.draw(h, vs, col, rnd.z, (rnd.prog, rnd.plen, rnd.nframe), uv_en,
                                 tex_mem=(p["textures"] or None), tex_base=tbase, tex_bpp=4, tex_cache=tex_cache,
-                               tex_jitter=tex_jitter)
+                                tex_jitter=tex_jitter, screendoor=screendoor, tex_tiled=tex_tiled, mip_cfg=mip_cfg)
         frames.append(col.copy())
         rnd.back ^= 1
         rnd.nframe += 1
@@ -857,6 +859,70 @@ def tex_showcase_scene(spin=True):
     from . import shader as _sh
     atlas, chip = make_atlas_texture(), make_chip_texture()
     textures = pack_texture_4bpp(atlas) + pack_texture_4bpp(chip)
+    m_cube, m_slab, m_pyr = _showcase_models()
+    b0 = 0x1040000
+    b1, b2 = b0 + len(m_cube), b0 + len(m_cube) + len(m_slab)
+    fl = geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_TEXTURED | geom.OBJ_FLAG_PAD | (geom.OBJ_FLAG_SPIN if spin else 0)
+    objs = [
+        geom.ObjEntry(model_base=b0, ntri=len(m_cube) // 48, flags=fl, pos=(0, 50, 0), scale=240,
+                      ax=232, ay=16, sp_ax=0, sp_ay=4, tex_base_u16=0),
+        geom.ObjEntry(model_base=b1, ntri=len(m_slab) // 48, flags=fl, pos=(300, -170, 40), scale=170,
+                      ax=40, ay=200, sp_ax=0, sp_ay=252, tex_base_u16=256),
+        geom.ObjEntry(model_base=b2, ntri=len(m_pyr) // 48, flags=fl, pos=(-300, -150, 40), scale=190,
+                      ax=8, ay=0, sp_ax=0, sp_ay=8, tex_base_u16=0),
+    ]
+    return build_scene_v2(objs, m_cube + m_slab + m_pyr, textures=textures, shader=_sh.TEX_4BPP_SHADE)
+
+
+# Stage C chip profile (crac_pkg::STAGE_C) demo settings: 50 % checker screen-door on palette base 5 only,
+# mipmaps on (max LOD 3, bias 0), 4x4 tiled texture layout + cache.
+STAGE_C_SCREENDOOR = 0x5A5A | (5 << 16) | (1 << 20)
+STAGE_C_MIP_CFG = 0x07
+STAGE_C_GLASS_PAL = 5
+
+
+def stage_c_scene(spin=True, tiled=True):
+    """Stage C demo: the texture showcase objects with 4-level mip chains (atlas chain at RAM B +0,
+    chip chain at +0xAA00), a large receding textured floor (mip LOD changes with distance), and an
+    untextured glass slab on palette base STAGE_C_GLASS_PAL for the screen-door mask. tiled=True stores
+    every level in the 4x4 tiled layout (RASTER_OPT[2])."""
+    from . import shader as _sh
+    from . import mipmap
+    chain_a, _ = mipmap.build_mip_chain(make_atlas_texture(), tiled=tiled)
+    chain_c, _ = mipmap.build_mip_chain(make_chip_texture(), tiled=tiled)
+    tb_chip = len(chain_a) >> 7                          # 0xAA00 / 128
+    m_cube, m_slab, m_pyr = _showcase_models()
+    floor_uvs = []
+    for q in range(6):                                   # top face: UV grid tile, other faces: brick tile
+        floor_uvs += _quad_uvs(0, 128, 127.75, 255.75) if q == 3 else _quad_uvs(0, 0, 15.75, 15.75)
+    m_floor = model_bytes_uv(_box_uv_mesh(1.0, 0.02, 1.0), np.array(floor_uvs), scale=1.0, pal_base=0,
+                             gouraud=True, dither=False, shader=True)
+    m_glass = model_bytes(_box_uv_mesh(0.9, 0.7, 0.04), scale=1.0, pal_base=STAGE_C_GLASS_PAL, ramp_log2=1,
+                          gouraud=False, dither=False)
+    models = [m_cube, m_slab, m_pyr, m_floor, m_glass]
+    bases = [0x1040000]
+    for m in models[:-1]:
+        bases.append(bases[-1] + len(m))
+    sp = geom.OBJ_FLAG_SPIN if spin else 0
+    ft = geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_TEXTURED | geom.OBJ_FLAG_PAD | sp
+    objs = [
+        geom.ObjEntry(model_base=bases[0], ntri=len(m_cube) // 48, flags=ft, pos=(0, 60, 60), scale=200,
+                      ax=232, ay=16, sp_ax=0, sp_ay=4, tex_base_u16=0),
+        geom.ObjEntry(model_base=bases[1], ntri=len(m_slab) // 48, flags=ft, pos=(300, -40, 60), scale=150,
+                      ax=40, ay=200, sp_ax=0, sp_ay=252, tex_base_u16=tb_chip),
+        geom.ObjEntry(model_base=bases[2], ntri=len(m_pyr) // 48, flags=ft, pos=(-300, -40, 60), scale=160,
+                      ax=8, ay=0, sp_ax=0, sp_ay=8, tex_base_u16=0),
+        geom.ObjEntry(model_base=bases[3], ntri=len(m_floor) // 48,
+                      flags=geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_TEXTURED, pos=(0, -200, 200), scale=380,
+                      ax=230, ay=0, sp_ax=0, sp_ay=0, tex_base_u16=0),
+        geom.ObjEntry(model_base=bases[4], ntri=len(m_glass) // 32, flags=geom.OBJ_FLAG_VISIBLE | sp,
+                      pos=(-60, 40, -150), scale=330, ax=0, ay=20, sp_ax=0, sp_ay=2, tex_base_u16=0),
+    ]
+    return build_scene_v2(objs, b"".join(models), textures=chain_a + chain_c, shader=_sh.TEX_4BPP_SHADE)
+
+
+def _showcase_models():
+    """Textured models of tex_showcase_scene: atlas cube, chip slab, brick pyramid (48 B triangles)."""
     H = 127.75                                           # stay inside a 128-texel tile
     # (tile u, tile v, corner rotation) per bake.cube() quad: x-, x+, y-, y+, z-, z+
     tiles = [(0, 0, 0), (128, 0, 3), (0, 128, 0), (128, 128, 0), (128, 0, 3), (0, 0, 0)]
@@ -881,15 +947,4 @@ def tex_showcase_scene(spin=True):
     p_uvs = [side] * 4 + [[(0, 128), (H, 128 + H), (H, 128)], [(0, 128), (0, 128 + H), (H, 128 + H)]]
     m_pyr = model_bytes_uv((pv, pt, None), np.array(p_uvs), scale=0.6, pal_base=0, gouraud=True,
                            dither=False, shader=True)
-    b0 = 0x1040000
-    b1, b2 = b0 + len(m_cube), b0 + len(m_cube) + len(m_slab)
-    fl = geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_TEXTURED | geom.OBJ_FLAG_PAD | (geom.OBJ_FLAG_SPIN if spin else 0)
-    objs = [
-        geom.ObjEntry(model_base=b0, ntri=len(m_cube) // 48, flags=fl, pos=(0, 50, 0), scale=240,
-                      ax=232, ay=16, sp_ax=0, sp_ay=4, tex_base_u16=0),
-        geom.ObjEntry(model_base=b1, ntri=len(m_slab) // 48, flags=fl, pos=(300, -170, 40), scale=170,
-                      ax=40, ay=200, sp_ax=0, sp_ay=252, tex_base_u16=256),
-        geom.ObjEntry(model_base=b2, ntri=len(m_pyr) // 48, flags=fl, pos=(-300, -150, 40), scale=190,
-                      ax=8, ay=0, sp_ax=0, sp_ay=8, tex_base_u16=0),
-    ]
-    return build_scene_v2(objs, m_cube + m_slab + m_pyr, textures=textures, shader=_sh.TEX_4BPP_SHADE)
+    return m_cube, m_slab, m_pyr
