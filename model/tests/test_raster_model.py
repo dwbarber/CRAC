@@ -145,3 +145,22 @@ def test_screendoor_full_mask():
     np.testing.assert_array_equal(col, col0)
     np.testing.assert_array_equal(z, z0)
     assert raster.span_requests(h, tri, z0.copy(), screendoor=0xFFFF) == []
+
+
+def test_tex_tiled_4x4_bit_exact_with_linear():
+    linear = bytes((i * 53 + 17) & 0xFF for i in range(32768))
+    tiled = raster.tile_texture_4bpp(linear)
+    vs = [
+        record.Vertex(fixed.s11_4(40), fixed.s11_4(20), fixed.u0_16(0.5), 0, 0, 0),
+        record.Vertex(fixed.s11_4(150), fixed.s11_4(60), fixed.u0_16(0.5), 0, 0x8000, 0),
+        record.Vertex(fixed.s11_4(20), fixed.s11_4(140), fixed.u0_16(0.5), 0, 0, 0x8000),
+    ]
+    h = record.Header(pal_base=0, has_uv=True, shader=True, z_test=True, z_write=True)
+    prog = bytes([0xC4, 0xC0])  # output texel
+    st_lin, st_til = {}, {}
+    img_lin, _ = raster.Renderer(prog=prog, plen=2, uv_en=True, tex_mem=linear, tex_stats=st_lin).frame([(h, vs)])
+    img_til, _ = raster.Renderer(prog=prog, plen=2, uv_en=True, tex_mem=tiled, tex_stats=st_til, tex_tiled=True).frame([(h, vs)])
+    np.testing.assert_array_equal(img_til, img_lin)
+    # 8B burst = 64 clk vs 1B uncached = 36 clk: verify >1.5x fewer PSRAM clocks on rotated tri
+    assert st_til["tex_misses"] * 64 * 1.5 < st_lin["tex_misses"] * 36
+
