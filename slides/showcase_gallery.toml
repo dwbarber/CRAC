@@ -77,4 +77,72 @@ presenter = "Ryan"
 secs = 20
 bullets = []
 image = "showcase/raycast.png"
-notes = "CPU-generated DDA image, displayed through CRAC scanout only. One ray per column; wall height from perpendicular depth. Future hardware raycaster would require an RTL addition."
+notes = "CPU-generated DDA image, displayed through CRAC scanout only. One ray per column; wall height from perpendicular depth. Contrast with Stage F hardware ray tracing on the next slide."
+
+[[slide]]
+id = "showcase_flat_gouraud"
+kind = "demo"
+title = "Flat vs. Gouraud A/B"
+section = "Shading"
+presenter = "Ryan"
+secs = 25
+bullets = ["Same 424-tri teapot", "Left: flat | Right: Gouraud", "Bayer dither enabled"]
+demo = { scene = "flat_vs_gouraud", model = "showcase/teapot.obj" }
+notes = "Identical camera, lighting, and geometry side by side."
+
+[[slide]]
+id = "showcase_shaders"
+kind = "demo"
+title = "Programmable Pixel Shaders"
+section = "Shaders"
+presenter = "Ryan"
+secs = 25
+bullets = ["32-byte shader_core", "Press s: fog/wave/pattern/zbands", "1 instr/clk per pixel"]
+demo = { model = "showcase/torus_knot.obj", color = "blue", shader = "fog", scale = 1.35 }
+keys = { "s" = "shader:next" }
+notes = "Cycle through fog, wave, pattern, and zbands live with s."
+
+[[slide]]
+id = "showcase_multi_obj"
+kind = "demo"
+title = "Multi-Object & Textures"
+section = "Stage B"
+presenter = "David"
+secs = 25
+bullets = ["4 independent spinning objects", "2x 256x256 4 bpp textures", "Press j: sub-texel Bayer jitter"]
+demo = { scene = "stage_b" }
+notes = "Demonstrates obj_walker double-buffered table and RAM B texture slots."
+
+[[slide]]
+id = "showcase_tri_scale"
+title = "Triangle Count Scaling"
+section = "Performance"
+presenter = "Ryan"
+secs = 25
+split = 0.44
+bullets = [
+  "crate: 12 tris",
+  "starfighter: 176 tris",
+  "dungeon: 310 tris",
+  "teapot: 424 tris",
+  "suzanne: 968 tris (HW max 4095)",
+]
+model3d = { model = "assets/models/suzanne.obj", color = "red", size = 44, rot = [24, 16], spin = [1, 2] }
+notes = "Press f on each slide to compare live measured FPGA FPS vs triangle count."
+
+[[slide]]
+id = "showcase_rt_hw"
+title = "Stage F: Hardware Ray Tracing"
+section = "HW RT"
+presenter = "Ryan"
+secs = 30
+split = 0.50
+bullets = [
+  "rtl/rt/rt_unit.sv (BVH2 + MT)",
+  "HW raygen + HW shadow rays",
+  "Compute core shading pass",
+  "Fits Basys 3: 19,275 LUT (93%)",
+  "Run: tools/rt_render.py (STAGE=6)",
+]
+model3d = { model = "showcase/dungeon.obj", color = "gold", flat = true, size = 42, rot = [32, 24], spin = [0, 2] }
+notes = "Explain real Stage F hardware RT unit; run tools/rt_render.py --port /dev/ttyUSB1 --scene slides/showcase/rt_dungeon.json on a STAGE=6 Basys 3 build."

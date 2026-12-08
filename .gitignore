@@ -26,5 +26,8 @@ sim/*
 # Slide editor venv and zip
 slides/.venv/
 slides/__pycache__/
+slides/showcase/__pycache__/
+slides/out/
+slides/assets/incoming/
 CRAC_slide_editor.zip
 CRAC_GPU_showcase.zip

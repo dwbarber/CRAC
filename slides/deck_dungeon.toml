@@ -1,0 +1,254 @@
+# CRAC ECE574 Live Presentation Deck
+# Planned duration: 13:55 (835 s) / 15:00 (900 s) limit -> 65 s spare.
+# Presenter split: Ryan 7:00 (50%) / David 6:55 (50%).
+# All numbers sourced from repo reports & tagged [sim], [synth], [measured], or est.
+
+[deck]
+limit_secs = 900
+pdf_name = "CRAC_slides_showcase.pdf"
+
+[[slide]]
+id = "title"
+kind = "title"
+title = "CRAC: Croc Rasterizer Accelerator Chip"
+subtitle = "A Self-Contained 3D GPU in TSMC 180 nm & Basys 3 FPGA"
+presenter = "Ryan"
+secs = 40
+hero = "Live presentation rendered directly on CRAC hardware"
+lines = [
+  "Ryan Ranjitkar & David Barber  |  WPI ECE574 Fall 2026",
+  "Wednesday, December 9, 2026  |  AK 232",
+]
+model3d = { model = "text:CRAC", color = "gold", size = 38, rot = [12, 16], spin = [0, 2], box = [10, 4, 300, 92] }
+notes = "Welcome everyone. These slides and the spinning 3D logo are being rendered live by CRAC over VGA."
+
+[[slide]]
+id = "objectives"
+title = "Objectives & Constraints"
+section = "Overview"
+presenter = "Ryan"
+secs = 50
+split = 0.56
+bullets = [
+  "Self-contained 3D GPU: zero CPU required for base pipeline",
+  "Target: TSMC 180 nm, 2x2 mm die, 48-pad ring",
+  "FPGA prototype: Basys 3 + Tiny Tapeout QSPI Pmod",
+  "Display: 320x240 4 bpp FB -> 640x480@60 Hz VGA",
+  "Modular Stage C-F addons: all default-off & bit-exact",
+]
+model3d = { model = "chip", color = "blue", flat = true, size = 44, rot = [28, 32], spin = [1, 2] }
+hero = "Real 3D + 0 VGA underruns"
+notes = "Highlight die area constraint, single QSPI Pmod bandwidth budget, and live rotating ASIC package model."
+
+[[slide]]
+id = "arch"
+title = "GPU Architecture & Pipeline"
+section = "Architecture"
+presenter = "David"
+secs = 60
+image = "diagrams/arch_pipeline.png"
+hero = "50 MHz core | 25.157 MHz VGA pixel clock | 100% synthesizable SV"
+notes = "Walk left to right: SPI/UART host CSRs, boot_fsm, obj_walker, geom_engine, raster_top, shader_core, 5-port PSRAM, VGA scanout."
+
+[[slide]]
+id = "boot_geom"
+title = "Boot FSM & Geometry Engine"
+section = "Front End"
+presenter = "David"
+secs = 55
+split = 0.55
+bullets = [
+  "boot_fsm: copies v1/v2 flash images to PSRAM & CSRs",
+  "- Post-boot FLASH_COPY hand-off for Stage D DMA",
+  "obj_walker: streams up to 16 objects from double table",
+  "geom_engine: Q1.14 sin/cos, Q8.8 transform & projection",
+  "- Fixed-point Gouraud lighting + Stage C near-clip",
+]
+model3d = { model = "die", color = "gold", flat = true, size = 44, rot = [34, 24], spin = [0, 2] }
+notes = "David covers partner-owned boot_fsm and geom_engine, plus newly approved FLASH_COPY and near-plane clip hooks."
+
+[[slide]]
+id = "geometry"
+title = "Live Geometry & Pixel Shaders"
+section = "Live Demo"
+presenter = "Ryan"
+secs = 55
+split = 0.44
+bullets = [
+  "Hardware transform, lighting & culling",
+  "32-byte programmable pixel shader",
+  "- Fog, wave, pattern & Z-bands",
+  "Press s for shaders, f for live FPS",
+]
+model3d = { model = "showcase/starfighter.obj", color = "blue", flat = true, size = 40, rot = [32, 48], spin = [1, 2] }
+keys = { "s" = "shader:next", "1" = "model:showcase/starfighter.obj", "2" = "model:showcase/teapot.obj" }
+hero = "176-tri live starfighter"
+notes = "Show live 3D starfighter; toggle shader or press f to print live measured FPGA FPS and 0 underruns."
+
+[[slide]]
+id = "raster"
+title = "Rasterizer & Pixel Shading"
+section = "Back End"
+presenter = "Ryan"
+secs = 55
+split = 0.56
+bullets = [
+  "Half-space edge functions (top-left tie-breaking)",
+  "16-pixel spans with 8-bit Z-buffer read-modify-write",
+  "4x4 & 2x2 Bayer ordered dither across 4/8/16 ramps",
+  "shader_core: 1 instr/clk on (shade, x, y, z8, u, v, tex)",
+  "4x4 tiled texture cache + per-triangle mipmaps (Stage C)",
+]
+model3d = { model = "showcase/torus_knot.obj", color = "red", size = 44, rot = [32, 0], spin = [1, 2] }
+hero = "384-tri live Z-buffer demo"
+notes = "Explain span walking, depth test, Bayer dithering, and self-occluding torus knot."
+
+[[slide]]
+id = "flat_gouraud"
+kind = "demo"
+title = "Live: Flat vs. Gouraud Shading"
+section = "Live Demo"
+presenter = "Ryan"
+secs = 50
+bullets = [
+  "Identical 424-tri teapot, camera & light",
+  "Left: flat per-face normal shading",
+  "Right: Gouraud interpolated + Bayer dither",
+  "Press b for 2x2 Bayer, f for live FPS",
+]
+demo = { scene = "flat_vs_gouraud", model = "showcase/teapot.obj" }
+keys = { "s" = "shader:next" }
+hero = "Same geometry & angle — Gouraud hides faceting at 4 bpp"
+notes = "Full-screen live A/B comparison of flat vs Gouraud shading on identical geometry."
+
+[[slide]]
+id = "textures"
+kind = "demo"
+title = "Live: Textures & Multi-Object"
+section = "Live Demo"
+presenter = "David"
+secs = 55
+bullets = [
+  "Stage B obj_walker: 4 independent spinning objects",
+  "Two 256x256 4 bpp textures in RAM B (32 KiB each)",
+  "Per-object tex_base synced cleanly on FIFO drain",
+  "Press j for sub-texel Bayer jitter, l for scanlines",
+]
+demo = { scene = "stage_b" }
+keys = { "1" = "model:showcase/crate.obj", "s" = "shader:next" }
+hero = "Textured cubes + Gouraud torus + octahedron simultaneously"
+notes = "Show Stage B multi-object scene live on VGA; toggle sub-texel jitter (j) to soften nearest-neighbor edges at 0 memory cost."
+
+[[slide]]
+id = "mem_display"
+title = "Memory System & Display Path"
+section = "Memory"
+presenter = "David"
+secs = 60
+image = "diagrams/mem_display.png"
+hero = "Strict P0 scanout priority guarantees 0 VGA underruns"
+notes = "Explain 25-bit unified map, APS6404L tCEM <= 8 us burst splitting, strict P0 priority, and 64x8 Gray-coded async FIFO."
+
+[[slide]]
+id = "verif"
+title = "Verification Strategy"
+section = "Verification"
+presenter = "David"
+secs = 60
+image = "diagrams/verif_flow.png"
+hero = "426 fast tests | 10/10 scenes | 10,472/10,472 formal equiv [sim/synth]"
+notes = "Cover golden-model-first methodology, cocotb + Verilator + Icarus + Yosys gate-level, APS6404L timing model, real Croc OBI, and Yosys formal proofs."
+
+[[slide]]
+id = "optimizations"
+title = "Optimizations & Measured Gains"
+section = "Performance"
+presenter = "Ryan"
+secs = 55
+image = "diagrams/opt_compare.png"
+hero = "Sub-texel jitter: softer textures at 0 extra PSRAM reads"
+notes = "Walk through real simulated improvements: 4x4 tex cache 1.18x, 2T compute MT 1.31x, bus2 1.99x concurrent BW, and 0-cost tex jitter."
+
+[[slide]]
+id = "results"
+title = "Synthesis & FPGA Results (Stage A-F)"
+section = "Results"
+presenter = "Ryan"
+secs = 65
+layout = "stack"
+bullets = [
+  "Yosys realistic generic kGE [synth]; Basys 3 Vivado 50 MHz [measured]",
+]
+table = [
+  ["Stage", "Features", "Yosys kGE [synth]", "Basys 3 LUT / WNS [meas]"],
+  ["Base (S0)", "Stage A+B GPU", "97.9 kGE / 7,782 FF", "9,315 LUT / +2.469 ns"],
+  ["Stage C", "+Cache/Mip/Clip/Perf", "119.4 kGE / 9,154 FF", "11,035 LUT / +0.642 ns"],
+  ["Stage D", "+CP/Copy/Croc/1bpp", "135.9 kGE / 10,925 FF", "12,131 LUT / +1.369 ns"],
+  ["Stage E*", "+Compute MT/Tensor", "168.0 kGE / 13,216 FF", "15,569 LUT / +0.884 ns"],
+  ["Stage F", "+HW RT BVH2/Bus2", "205.6+ kGE (bus2)", "19,275 (93%) / +0.527 ns"],
+]
+hero = "*Stage E is ASIC tapeout target (~168 kGE + ~34 kGE est. Croc)"
+notes = "Note clearly: Yosys kGE is generic realistic gate weight [synth], not TSMC Genus; Basys 3 numbers are real Vivado 50 MHz P&R [measured]. Stage F includes real HW ray tracing!"
+
+[[slide]]
+id = "layout"
+title = "Physical Design & Pad Ring"
+section = "ASIC"
+presenter = "David"
+secs = 55
+split = 0.56
+bullets = [
+  "Target: TSMC 180 nm, 2x2 mm die (WPI180D flow)",
+  "48-pad ring: SPI CSR, QSPI Pmod, SNES, VGA, scan",
+  "- chip.sv (RGB222) + chip_rgb444.sv (+6 VGA pads)",
+  "- Stage F chip_rgb444_bus2.sv (+6 bus-2 QSPI pads)",
+  "TODO: insert Ryan/David-approved non-NDA layout plot",
+]
+model3d = { model = "pcb", color = "blue", flat = true, size = 44, rot = [32, 24], spin = [0, 2] }
+hero = "NDA-safe public overview"
+notes = "Discuss pad allocation and clock domains. Flag layout screenshot for NDA review before inserting."
+
+[[slide]]
+id = "related"
+title = "Related Work & References"
+section = "Literature"
+presenter = "David"
+secs = 50
+bullets = [
+  "Pineda (ACM SIGGRAPH 1988): Parallel half-space edge rasterization",
+  "Gouraud (IEEE Trans. Comput. 1971): Continuous curved-surface shading",
+  "Bayer (IEEE ICC 1973): Optimal ordered dithering matrices",
+  "Moller & Trumbore (J. Graph. Tools 1997): Minimal ray-triangle test",
+  "PULP Platform Croc (ETH Zurich 2024): Open-source RV32I SoC",
+]
+hero = "Classic hardware algorithms adapted to 180 nm & single-bus PSRAM"
+notes = "Connect each foundational paper directly to the RTL block that implements it in CRAC."
+
+[[slide]]
+id = "showcase_dungeon"
+title = "3D dungeon"
+section = "Rasterizer"
+presenter = "Ryan"
+secs = 30
+split = 0.40
+bullets = ["310 triangles", "Same grid as raycast", "Rasterized walls", "Not raycasting"]
+model3d = { model = "showcase/dungeon.obj", color = "gold", flat = true, size = 52, rot = [44, 16], spin = [0, 2] }
+notes = "Overhead cutaway of the maze. Check the starting orientation on CRAC; adjust rot if necessary. No ray intersections are computed by CRAC."
+
+[[slide]]
+id = "summary"
+title = "Summary & Q&A — Live Gallery Ready"
+section = "Conclusion"
+presenter = "Ryan"
+secs = 65
+split = 0.54
+bullets = [
+  "End-to-end 3D GPU verified in sim, formal & Basys 3",
+  "Live slides + 3D models running directly on CRAC",
+  "Zero scanout underruns across 10/10 scenes [sim]",
+  "Stage F hardware BVH2 ray tracer fits Basys 3 (93%)",
+  "Q&A demos: dungeon walkthrough, HW RT, gallery",
+]
+model3d = { model = "croc", color = "gold", flat = true, size = 44, rot = [16, 28], spin = [0, 2] }
+hero = "Q&A: live gallery & HW RT"
+notes = "Thank the audience and offer live Q&A demos from showcase_gallery.toml, the rasterized dungeon, or Stage F hardware ray tracing."
