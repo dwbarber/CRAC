@@ -1,8 +1,8 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC Stage D: Command Processor, Copy Engine, Overlay & Croc MCU (ECE574, WPI)
 
-Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
+3D triangle-rasterizer GPU (SystemVerilog) targeting TSMC 180 nm ASIC and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
 
-This experimental `visual-quality` branch includes the complete multi-object + 4 bpp textured pipeline plus optional visual-quality enhancements (`4/8/16` hue-shifting ramps, `RASTER_OPT` 2x2 Bayer dither & sub-texel texture jitter, `DISP_OPT` 5/8 scanlines & odd-X `soft_h` horizontal averaging, and 12-bit `RGB444` FPGA palette output). See [docs/OVERVIEW.md](docs/OVERVIEW.md) for the full architecture and CSR map.
+Built on Stage C, **Stage D (`STAGE=4`)** adds the ring-buffer command processor (`CMDPROC_EN`), DMA/flash copy engine (`COPY_EN`), 1 bpp hardware overlay (`OVERLAY_EN`), and Croc RISC-V MCU integration (`crac_croc_top`). See [docs/OVERVIEW.md](docs/OVERVIEW.md) for the full architecture and CSR map.
 
 ## Prerequisites
 
@@ -32,6 +32,20 @@ This experimental `visual-quality` branch includes the complete multi-object + 4
 | `tools/make_golden.py` | Generates `build/golden/` reference frames and flash images |
 | `tools/gen_sin_rom.py` | Regenerates `rtl/geom/sin_rom.sv` from `model/cracmodel/geom.py` |
 | `tools/fetch_third_party.sh` | Fetches optional upstream reference repositories into `third_party/` |
+
+## Chip iterations (STAGE profiles)
+
+`crac_top` takes `STAGE` (`crac_pkg::STAGE_C/D/E/F`); every named stage turns on its features on top of the individual `*_EN` parameters and is a superset of the previous one. `STAGE = 0` (default) changes nothing.
+
+### Stage C: "Polished pixels" (`STAGE=3`, pad ring `chip_rgb444 #(.STAGE(3))`)
+Screen-door transparency (`SCREENDOOR` 0x16C), RGB444 output (+6 pads), perf counters (0x1C0..0x1E4), 4x4 tiled texture cache (`RASTER_OPT[2]`), per-triangle mipmaps (`MIP_CTRL` 0x3A0), and the animation controller (`ANIM_EN`).
+
+### Stage D: Command Processor, Copy Engine, Overlay & Croc MCU (`STAGE=4`)
+Added on top of Stage C:
+- Ring-buffer command processor (`CMDPROC_EN`)
+- DMA / flash copy engine (`COPY_EN`)
+- 1 bpp hardware overlay (`OVERLAY_EN`, `OVL_BPP=1`)
+- Croc RISC-V MCU integration (`crac_croc_top`)
 
 ## Simulation & Verification (WSL Ubuntu)
 
