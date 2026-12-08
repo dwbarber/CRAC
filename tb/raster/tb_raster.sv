@@ -71,9 +71,9 @@ module tb_raster #(
   .shader_prog(SHPROG), .shader_len(6'(SHLEN)), .frame_num(8'(nframe)), \
   .back_base(front ? 25'h100_0000 : 25'h101_0000), .z_base(25'h102_0000), \
   .clear_color_en(CLR_C), .clear_z_en(CLR_Z), .clear_color(4'd0), .clear_z(8'hFF), \
-  .bayer2_en(BAYER2_EN), .tex_jitter_en(TEX_JITTER_EN), .sd_cfg(SD_CFG), \
+  .bayer2_en(BAYER2_EN), .tex_jitter_en(TEX_JITTER_EN), .sd_cfg(SD_CFG), .mip_cfg(6'd0), \
   .rf_valid, .rf_data(rom[rp < NWORDS ? rp : 0]), .rf_ready, \
-  .tex_frame_clear(), .tex_req_valid, .tex_u, .tex_v, .tex_resp_valid, .tex_data, \
+  .tex_frame_clear(), .tex_req_valid, .tex_u, .tex_v, .tex_lod(), .tex_resp_valid, .tex_data, \
   .req_valid, .req_ready, .req_we, .req_addr, .req_len, .wdata, .wready, .rdata, .rvalid, .done);
   generate if (TEX_EN) begin : g_tex
     logic        tfc, treq, tresp, tm_valid, tm_ready, tm_rvalid, tm_done;
@@ -87,10 +87,10 @@ module tb_raster #(
       .clear_color_en(CLR_C), .clear_z_en(CLR_Z), .clear_color(4'd0), .clear_z(8'hFF),
       .bayer2_en(BAYER2_EN), .tex_jitter_en(TEX_JITTER_EN), .sd_cfg(SD_CFG),
       .rf_valid, .rf_data(rom[rp < NWORDS ? rp : 0]), .rf_ready,
-      .tex_frame_clear(tfc), .tex_req_valid(treq), .tex_u(tu), .tex_v(tv), .tex_resp_valid(tresp), .tex_data(tdata),
+      .tex_frame_clear(tfc), .tex_req_valid(treq), .tex_u(tu), .tex_v(tv), .tex_lod(), .tex_resp_valid(tresp), .tex_data(tdata),
       .req_valid, .req_ready, .req_we, .req_addr, .req_len, .wdata, .wready, .rdata, .rvalid, .done);
-    tex_fetch u_tex (.clk, .rst_n, .frame_clear(tfc), .req_valid(treq), .tex_base(25'h180_0000 + 25'(TEX_OFF)),
-      .req_u(tu), .req_v(tv), .resp_valid(tresp), .texel_data(tdata), .busy(),
+    tex_fetch u_tex (.clk, .rst_n, .frame_clear(tfc), .tiled_en(1'b0), .req_valid(treq), .tex_base(25'h180_0000 + 25'(TEX_OFF)),
+      .req_u(tu), .req_v(tv), .req_lod(2'd0), .resp_valid(tresp), .texel_data(tdata), .busy(),
       .m_req_valid(tm_valid), .m_req_ready(tm_ready), .m_req_addr(tm_addr), .m_req_len(tm_len),
       .m_rvalid(tm_rvalid), .m_rdata(tm_rdata), .m_done(tm_done));
     assign tm_wdata_unused = 8'd0;
