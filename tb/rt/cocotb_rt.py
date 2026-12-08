@@ -37,7 +37,7 @@ async def rt_trace_bvh_batch(dut):
         await Timer(1, "us")
 
     n_rays = int(os.environ["N_RAYS"])
-    base = 0x1040000
+    base = int(os.environ.get("RT_BASE", "0x1040000"), 0)   # RAM A, or RAM B (0x1840000) with BUS2
     await csr_rw(dut, 1, CSR["IRQ_EXT_EN"], 0x10)  # RT done IRQ = bit 4
     await csr_rw(dut, 1, CSR["RT_BVH_BASE"], base + 0x000)
     await csr_rw(dut, 1, CSR["RT_TRI_BASE"], base + 0x200)

@@ -1,6 +1,8 @@
 """Tests for rtl/rt/rt_unit.sv: bit-exact BVH2 + fixed-point MT hits vs Python golden tracer."""
 import math
 from pathlib import Path
+
+import pytest
 from common.run import REPO, run
 from cracmodel import rt_unit as rt
 
@@ -28,7 +30,10 @@ def _norm_q14(vx: float, vy: float, vz: float) -> tuple[int, int, int]:
     )
 
 
-def test_rt_unit_bvh2_bit_exact():
+@pytest.mark.parametrize("bus2", [0, 1], ids=["ram_a", "ram_b_bus2"])
+def test_rt_unit_bvh2_bit_exact(bus2):
+    """16-ray BVH2 batch, bit-exact with the model; ram_b_bus2 puts the scene and hits in RAM B behind
+    the second PSRAM bus, where m_done comes after the last read byte."""
     # Multi-level BVH2 (root -> inner child 1 + leaf child 2) with 5 triangles
     mem = bytearray(0x2000)
     bvh_base, tri_base, ray_base, hit_base = 0x000, 0x200, 0x800, 0x1000
@@ -91,8 +96,9 @@ def test_rt_unit_bvh2_bit_exact():
     )
     srcs = [*rtl, REPO / "sim/verilator/qspi_fake.sv", HERE / "tb_rt.sv"]
     build = run(
-        "rt_unit_rtl", srcs, "tb_rt", "cocotb_rt", test_dir=HERE,
-        env=dict(N_RAYS=len(rays)), prepare=prep,
+        "rt_unit_rtl" + ("_bus2" if bus2 else ""), srcs, "tb_rt", "cocotb_rt", test_dir=HERE,
+        env=dict(N_RAYS=len(rays), RT_BASE=hex(0x1840000 if bus2 else 0x1040000)), prepare=prep,
+        parameters={"BUS2": bus2},
     )
 
     rt.trace_batch(mem, bvh_base, tri_base, ray_base, hit_base, len(rays), t_min=8)
