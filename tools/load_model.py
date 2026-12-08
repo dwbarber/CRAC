@@ -5,6 +5,7 @@ Built-in targets (no external files needed):
   suzanne       Bundled Blender monkey mesh (assets/models/suzanne.obj)
   mario         Bundled 2-object textured Mario scene (assets/models/mario_*.obj + mario_tex.png)
   stage_b_demo  4-object procedural Stage B textured scene
+  tex_showcase  3-object texture showcase (atlas cube, CRAC chip slab, brick pyramid; 2 textures)
   cube, torus, combo, rings, icosphere, saturn, pyramid, helix, city
 
 List what is available (no board needed):
@@ -39,7 +40,7 @@ MARIO_PALETTE = [
     0x01, 0x02, 0x03, 0x1F,
 ]
 
-ALL_TARGETS = ("suzanne", "mario", "stage_b_demo") + image.BUILTIN_MODELS
+ALL_TARGETS = ("suzanne", "mario", "stage_b_demo", "tex_showcase") + image.BUILTIN_MODELS
 
 
 def deg_to_u8(deg: float) -> int:
@@ -150,6 +151,7 @@ MODEL_INFO = {
     "suzanne":      ("A", 968, "Blender monkey head (assets/models/suzanne.obj); single color ramp, see --color"),
     "mario":        ("B", 722, "2-object textured Mario scene (assets/models/mario_*.obj + mario_tex.png)"),
     "stage_b_demo": ("B", 176, "4-object procedural textured scene (2 textures)"),
+    "tex_showcase": ("B", 30,  "texture showcase: atlas cube, CRAC chip slab, brick pyramid (2 textures)"),
     "cube":         ("A", 12,  "procedural cube"),
     "torus":        ("A", 256, "procedural torus, the donut (green ramp by default)"),
     "combo":        ("A", 276, "procedural combination of shapes"),
@@ -276,6 +278,9 @@ def main(argv=None) -> int:
 
     if key == "stage_b_demo":
         img = image.stage_b_demo_scene()
+        pose = (24, 0, 229)
+    elif key == "tex_showcase":
+        img = image.tex_showcase_scene(spin=not a.no_spin)
         pose = (24, 0, 229)
     elif key == "mario":
         mario_dist = 3.6 if a.dist is None else a.dist

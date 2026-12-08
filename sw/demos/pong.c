@@ -7,6 +7,11 @@
  * sets CTRL (run, scene owner, colour clear; scanout stays on). The CPU builds frame k+1 while the
  * GPU renders frame k. Input script (pad bits UP/DOWN): PONG_SCRIPT, two bits per frame.
  * Status: word 0 = ball_x | ball_y << 16, word 1 = p1_y | p2_y << 16 (after the last frame).
+ *
+ * PONG_HUD (sw/demos/stage_d.c, the Stage D demo): also turns on the 1 bpp text overlay and the perf
+ * counters. Each frame redraws a HUD line (text row 0) with the score and frame number through the
+ * copy engine, and clears the counters before the scene; status word 1 is then PERF_RASTER_CYC of the
+ * last frame instead of the paddle positions (the paddles are in the compared frames).
  */
 #include "demo.h"
 
@@ -30,6 +35,21 @@
 #define TRI_HDR(color, id) ((1u << 28) | (((uint32_t)(color) & 0xFu) << 24) | ((uint32_t)(id) & 0xFFFu))
 
 static crac_ring_t ring;
+
+#ifdef PONG_HUD
+#define HUD_COL 1
+#define HUD_ROW 0
+/* "P1 s1  P2 s2  FRAME f" (single digits: scores wrap at 10, PONG_FRAMES <= 10) */
+static void hud(crac_ring_t *r, int s1, int s2, unsigned f)
+{
+    char t[] = "P1 0  P2 0  FRAME 0";
+    t[3] = (char)('0' + s1);
+    t[9] = (char)('0' + s2);
+    t[18] = (char)('0' + f % 10u);
+    crac_fill(r, 0, DEMO_A(DEMO_OVL_BUF_OFF) + (HUD_ROW << 10), 8 * CRAC_OVL_ROW_STRIDE);
+    crac_text(r, DEMO_A(DEMO_OVL_FONT_OFF), DEMO_A(DEMO_OVL_BUF_OFF), HUD_COL, HUD_ROW, t, 1);
+}
+#endif
 
 static const uint8_t seg7[10] = { 0x7E, 0x30, 0x6D, 0x79, 0x33, 0x5B, 0x5F, 0x70, 0x7F, 0x7B };
 
@@ -144,18 +164,31 @@ int main(void)
         return demo_fail(DEMO_BAD_ID);
     crac_ring_init(r, DEMO_A(DEMO_RING_OFF), DEMO_RING_LOG2);
     crac_rb_set_reg(r, CRAC_CSR_CTRL, CTRL_GAME);
+#ifdef PONG_HUD
+    const crac_ovl_t ovl = { DEMO_A(DEMO_OVL_BUF_OFF), 0, 240, 0, CRAC_OVL_MAP_DEFAULT };
+    crac_ovl_enable(r, &ovl);
+#endif
 
     for (unsigned f = 0; f < PONG_FRAMES; f++) {
         unsigned pad = (PONG_SCRIPT >> (2 * f)) & 3u;
         step(&g, pad & 1u, (pad >> 1) & 1u);
         if (f)
             crac_rb_wait_vsync(r);       /* previous frame's swap happens at this vsync */
+#ifdef PONG_HUD
+        hud(r, g.score1, g.score2, f);
+        crac_rb_set_reg(r, CRAC_CSR_PERF_CTRL, 3u);   /* en + clear: count this frame only */
+#endif
         scene(r, &g);
         crac_rb_swap(r);
         crac_rb_wait_idle(r, CRAC_BUSY_RASTER);
         crac_fence(r);
         crac_submit(r);
     }
+#ifdef PONG_HUD
+    crac_finish(r);
+    return demo_finish(r, (uint32_t)g.ball_x | ((uint32_t)g.ball_y << 16), crac_rd(CRAC_CSR_PERF_RASTER_CYC));
+#else
     return demo_finish(r, (uint32_t)g.ball_x | ((uint32_t)g.ball_y << 16),
                        (uint32_t)g.p1_y | ((uint32_t)g.p2_y << 16));
+#endif
 }

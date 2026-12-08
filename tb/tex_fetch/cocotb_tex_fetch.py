@@ -1,98 +1,100 @@
-import math
-from pathlib import Path
+"""Drives tex_fetch with random lookups and checks every texel, every PSRAM request and the
+cache: hits issue no request, misses issue exactly one 1-byte read at tex_base + {v, u[7:1]},
+frame_clear forces the next lookup to memory. Memory stalls on req_ready, has random latency,
+and asserts done with the data byte or some cycles after it."""
+import os, random
 import cocotb
-from cocotb.triggers import RisingEdge, Timer
-from cracmodel import fixed, raster, record
+from cocotb.clock import Clock
+from cocotb.triggers import RisingEdge, ReadOnly, Timer
 
+TEX = 0x180_0000
 
-def _quad_uv_stream(angle_deg, size=48.0, uv_scale=48.0):
-    rad = math.radians(angle_deg)
-    ca, sa = math.cos(rad), math.sin(rad)
-    cx, cy = 80.0, 80.0
-    corners = [
-        (-size / 2, -size / 2, 0, 0),
-        (size / 2, -size / 2, uv_scale, 0),
-        (size / 2, size / 2, uv_scale, uv_scale),
-        (-size / 2, size / 2, 0, uv_scale),
-    ]
-    vs = []
-    for x, y, u, v in corners:
-        rx = cx + x * ca - y * sa
-        ry = cy + x * sa + y * ca
-        vs.append(
-            record.Vertex(
-                fixed.s11_4(rx), fixed.s11_4(ry), fixed.u0_16(0.5), 255,
-                int(round(u * 256)) & 0xFFFF, int(round(v * 256)) & 0xFFFF,
-            )
-        )
-    h = record.Header(pal_base=0, has_uv=True, shader=True, z_test=False, z_write=False, cull_back=False)
-    stream = []
-    for tri in ([vs[0], vs[1], vs[2]], [vs[0], vs[2], vs[3]]):
-        s = raster.setup(h, tri)
-        for y in range(s["ymin"], s["ymax"] + 1):
-            for x in range(s["xmin"], s["xmax"] + 1):
-                dx, dy = x - s["xmin"], y - s["ymin"]
-                if all(e0 + dx * sx + dy * sy >= 0 for e0, sx, sy in s["edges"]):
-                    uo, ugx, ugy = s["u"]
-                    vo, vgx, vgy = s["v"]
-                    u8 = max(0, min(65535, (uo + dx * ugx + dy * ugy) >> raster.F)) >> 8
-                    v8 = max(0, min(65535, (vo + dx * vgx + dy * vgy) >> raster.F)) >> 8
-                    stream.append((u8, v8))
-    return stream
+def texel(mem, base, u, v):
+    b = mem.get(base + (v << 7) + (u >> 1), 0)
+    return (b >> 4) if (u & 1) else (b & 15)
 
-
-async def _run_stream(dut, uv_stream, linear_tex, tiled_en, tex_base):
-    dut.tiled_en.value = 1 if tiled_en else 0
-    dut.tex_base.value = tex_base
-    dut.frame_clear.value = 1
-    dut.req_valid.value = 0
-    await RisingEdge(dut.clk)
-    await Timer(1, "ns")
-    dut.frame_clear.value = 0
-
-    c0 = int(dut.cyc_cnt.value)
-    r0 = int(dut.mem_reqs.value)
-    for u, v in uv_stream:
-        dut.req_u.value = u
-        dut.req_v.value = v
-        dut.req_valid.value = 1
+async def memory(dut, mem, rng, log):
+    dut.m_req_ready.value = 0; dut.m_rvalid.value = 0; dut.m_done.value = 0; dut.m_rdata.value = 0
+    while True:
         await RisingEdge(dut.clk)
-        await Timer(1, "ns")
-        dut.req_valid.value = 0
-        while not int(dut.resp_valid.value):
+        dut.m_rvalid.value = 0; dut.m_done.value = 0
+        dut.m_req_ready.value = int(rng.random() < 0.5)
+        await ReadOnly()
+        if not (dut.m_req_valid.value and dut.m_req_ready.value):
+            continue
+        addr, ln = int(dut.m_req_addr.value), int(dut.m_req_len.value)
+        assert ln == 0, f"texel read must be 1 byte, len={ln}"
+        log.append(addr)
+        await RisingEdge(dut.clk)
+        dut.m_req_ready.value = 0
+        for _ in range(rng.randrange(0, 6)):
             await RisingEdge(dut.clk)
-            await Timer(1, "ns")
-        got = int(dut.texel_data.value)
-        b = linear_tex[(v << 7) | (u >> 1)]
-        want = (b >> ((u & 1) * 4)) & 0xF
-        assert got == want, f"tiled={tiled_en} (u={u},v={v}): got {got:#x} != want {want:#x}"
-    return int(dut.cyc_cnt.value) - c0, int(dut.mem_reqs.value) - r0
+        dut.m_rvalid.value = 1; dut.m_rdata.value = mem.get(addr, 0)
+        late = rng.random() < 0.4
+        dut.m_done.value = int(not late)
+        if late:
+            await RisingEdge(dut.clk)
+            dut.m_rvalid.value = 0; dut.m_rdata.value = rng.randrange(256)   # garbage after the byte
+            for _ in range(rng.randrange(0, 3)):
+                await RisingEdge(dut.clk)
+            dut.m_done.value = 1
 
-
-@cocotb.test(timeout_time=50, timeout_unit="ms")
-async def tex_cache_rotated_speedup(dut):
-    """4x4 tiled block cache is bit-exact and faster than linear uncached on 0/30/45/60 deg quads."""
-    linear_tex = bytes((i * 53 + 17) & 0xFF for i in range(32768))
-    dut.rst_n.value = 0
-    dut.frame_clear.value = 0
-    dut.tiled_en.value = 0
-    dut.req_valid.value = 0
-    dut.tex_base.value = 0x1000000
-    dut.req_u.value = 0
-    dut.req_v.value = 0
-    for _ in range(3):
-        await RisingEdge(dut.clk)
-    dut.rst_n.value = 1
+@cocotb.test()
+async def lookups(dut):
+    rng = random.Random(int(os.environ.get("SEED", 1)))
+    mem = {}
+    bases = [TEX, TEX + 0x8000, TEX + 0x7F80]
+    for b in bases:
+        for a in range(b, b + 0x8000):
+            mem[a] = rng.randrange(256)
+    cocotb.start_soon(Clock(dut.clk, 10, "ns").start())
+    dut.rst_n.value = 0; dut.req_valid.value = 0; dut.frame_clear.value = 0; dut.tiled_en.value = 0
+    dut.tex_base.value = TEX; dut.req_u.value = 0; dut.req_v.value = 0
+    log = []
+    cocotb.start_soon(memory(dut, mem, rng, log))
+    await Timer(30, "ns"); dut.rst_n.value = 1
     await RisingEdge(dut.clk)
 
-    for ang in (0, 30, 45, 60):
-        stream = _quad_uv_stream(ang)
-        cyc_lin, req_lin = await _run_stream(dut, stream, linear_tex, tiled_en=False, tex_base=0x1000000)
-        cyc_til, req_til = await _run_stream(dut, stream, linear_tex, tiled_en=True, tex_base=0x1008000)
-        speedup = cyc_lin / cyc_til
-        dut._log.info(
-            f"angle={ang:2d} deg: linear {cyc_lin} clk ({req_lin} reqs) -> "
-            f"tiled4x4 {cyc_til} clk ({req_til} reqs), speedup={speedup:.2f}x"
-        )
-        min_sp = 1.15 if ang == 0 else 1.4
-        assert speedup > min_sp, f"angle={ang} deg: expected >{min_sp}x speedup, got {speedup:.2f}x"
+    cached = None                       # address of the byte the DUT should hold
+    u = v = 0; base = TEX
+    hits = misses = clears = 0
+    for n in range(2500):
+        r = rng.random()
+        if r < 0.35:   u ^= 1                                   # other nibble of the same byte: hit
+        elif r < 0.55: pass                                     # same texel again: hit
+        elif r < 0.75: u = (u + 1) & 255                        # walk along a span (wraps 255 -> 0)
+        elif r < 0.80: u, v = rng.choice((0, 255)), rng.choice((0, 255))
+        elif r < 0.83: base = rng.choice(bases)
+        else:          u, v = rng.randrange(256), rng.randrange(256)
+        if rng.random() < 0.03:                                 # frame start invalidates the byte
+            dut.frame_clear.value = 1
+            await RisingEdge(dut.clk)
+            dut.frame_clear.value = 0
+            cached = None; clears += 1
+        for _ in range(rng.randrange(0, 3)):
+            await RisingEdge(dut.clk)
+        addr = base + (v << 7) + (u >> 1)
+        nlog = len(log)
+        dut.tex_base.value = base; dut.req_u.value = u; dut.req_v.value = v; dut.req_valid.value = 1
+        await RisingEdge(dut.clk)
+        dut.req_valid.value = 0
+        for _ in range(200):
+            await ReadOnly()
+            if dut.resp_valid.value:
+                break
+            await RisingEdge(dut.clk)
+        else:
+            assert False, f"lookup {n}: no response"
+        got, want = int(dut.texel_data.value), texel(mem, base, u, v)
+        assert got == want, f"lookup {n} base={base:x} u={u} v={v}: texel {got} want {want}"
+        if addr == cached:
+            assert len(log) == nlog, f"lookup {n}: cache hit went to memory"
+            hits += 1
+        else:
+            assert log[nlog:] == [addr], f"lookup {n}: requests {[hex(a) for a in log[nlog:]]} want [{addr:#x}]"
+            misses += 1
+        cached = addr
+        await RisingEdge(dut.clk)
+        assert not dut.busy.value, "busy after the response"
+    dut._log.info(f"{hits} hits, {misses} misses, {clears} frame clears")
+    assert hits > 500 and misses > 500 and clears > 20

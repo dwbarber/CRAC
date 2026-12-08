@@ -23,6 +23,7 @@ module crac_croc_top #(
   parameter bit          OVERLAY_EN    = 1'b0,
   parameter int          OVL_BPP       = 2,
   parameter bit          OVL_REPLAY    = 1'b1,
+  parameter int          STAGE         = 0,      // crac_pkg::STAGE_* profile (see crac_top)
   parameter logic [31:0] BASE_ADDR     = 32'h2000_1000,
   parameter int          ID_W          = 4,
   parameter bit          ASYNC_CDC     = 1'b1
@@ -111,7 +112,7 @@ module crac_croc_top #(
     .PAL_RGB_BITS(PAL_RGB_BITS), .SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN),
     .TEX_CACHE_EN(TEX_CACHE_EN), .PSRAM_BUS2_EN(PSRAM_BUS2_EN),
     .ANIM_EN(ANIM_EN), .CMDPROC_EN(CMDPROC_EN), .COPY_EN(COPY_EN), .COMPUTE_EN(COMPUTE_EN), .TENSOR_EN(TENSOR_EN), .RT_EN(RT_EN), .SHADER_MT_EN(SHADER_MT_EN), .MIPMAP_EN(MIPMAP_EN), .RT_FRAME_EN(RT_FRAME_EN),
-    .OVERLAY_EN(OVERLAY_EN), .OVL_BPP(OVL_BPP), .OVL_REPLAY(OVL_REPLAY)
+    .OVERLAY_EN(OVERLAY_EN), .OVL_BPP(OVL_BPP), .OVL_REPLAY(OVL_REPLAY), .STAGE(STAGE)
   ) u_gpu (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
     .host_req(h_req), .host_gnt(h_gnt), .host_we(h_we), .host_addr(h_addr),

@@ -339,11 +339,24 @@ module raster_top #(
   assign tex_v         = UV_EN ? v8n[sh_i] : 8'd0;
   assign tex_req_valid = TEX_EN && tex_span_en && sh_active && tex_need_fetch && pass[sh_i];
 
-  // Per-triangle mipmap LOD selection from UV plane derivatives (1 texel/px = 1<<20)
+  // Per-triangle mipmap LOD selection from UV plane derivatives (1 texel/px = 1<<20).
+  // MIP_CTRL is sampled between triangles (S_HDR), so a CSR write mid-triangle takes effect from the
+  // next triangle instead of changing the LOD mid-span; tex_lod is registered (stable long before the
+  // first texel request of the triangle) to keep the gradient compare out of the tex_fetch path.
   generate if (MIPMAP_EN && UV_EN) begin : g_mip
     logic [31:0] agxu, agyu, agxv, agyv, rho_u, rho_v, rho;
-    logic [1:0]  raw_lod;
+    logic [1:0]  raw_lod, lod_c;
     logic signed [3:0] biased_lod;
+    logic [5:0]  mip_q;
+    always_ff @(posedge clk or negedge rst_n) begin
+      if (!rst_n) begin
+        mip_q   <= 6'd0;
+        tex_lod <= 2'd0;
+      end else begin
+        if (st == S_HDR) mip_q <= mip_cfg;
+        tex_lod <= lod_c;
+      end
+    end
     assign agxu = gxu[31] ? (-gxu) : gxu;
     assign agyu = gyu[31] ? (-gyu) : gyu;
     assign agxv = gxv[31] ? (-gxv) : gxv;
@@ -358,11 +371,11 @@ module raster_top #(
       else if (rho[22])       raw_lod = 2'd2;
       else if (rho[21])       raw_lod = 2'd1;
       else                    raw_lod = 2'd0;
-      biased_lod = $signed({2'b00, raw_lod}) + $signed({mip_cfg[5], mip_cfg[5:3]});
-      if (!mip_cfg[0])                              tex_lod = 2'd0;
-      else if (biased_lod < 4'sd0)                  tex_lod = 2'd0;
-      else if (biased_lod > $signed({2'b00, mip_cfg[2:1]})) tex_lod = mip_cfg[2:1];
-      else                                          tex_lod = biased_lod[1:0];
+      biased_lod = $signed({2'b00, raw_lod}) + $signed({mip_q[5], mip_q[5:3]});
+      if (!mip_q[0])                                lod_c = 2'd0;
+      else if (biased_lod < 4'sd0)                  lod_c = 2'd0;
+      else if (biased_lod > $signed({2'b00, mip_q[2:1]})) lod_c = mip_q[2:1];
+      else                                          lod_c = biased_lod[1:0];
     end
   end else begin : g_nomip
     assign tex_lod = 2'd0;
@@ -373,7 +386,7 @@ module raster_top #(
     shader_core u_sh (.clk, .rst_n, .start(sh_go), .prog(shader_prog), .len(shader_len),
       .shade(idxn[sh_i]), .x(8'(xl + {5'd0, sh_i})), .y(y[7:0]), .z8(z8n[sh_i]), .tri_id, .frame(frame_num),
       .u(UV_EN ? u8n[sh_i] : 8'd0), .v(UV_EN ? v8n[sh_i] : 8'd0),
-      .texel(TEX_EN ? sh_texel : 4'd0),
+      .texel(tex_span_en ? sh_texel : 4'd0),            // untextured triangles read 0, never a stale texel
       .busy(sh_busy), .done(sh_done), .color(sh_color));
   end else begin : g_nosh
     assign sh_busy = 1'b0; assign sh_done = 1'b0; assign sh_color = 4'd0;

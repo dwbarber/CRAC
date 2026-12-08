@@ -22,7 +22,8 @@ import demo_ref as dr  # noqa: E402
 from rtfx import write_memh  # noqa: E402
 
 REFS = {"mandel_zoom": dr.ref_mandel_zoom, "story": dr.ref_story, "blur": dr.ref_blur,
-        "pong": dr.ref_pong, "vtx_cull": dr.ref_vtx_cull}
+        "pong": dr.ref_pong, "vtx_cull": dr.ref_vtx_cull, "stage_d": dr.ref_stage_d,
+        "mandel_zoom_e": lambda: dr.ref_stage_e("mandel_zoom_e"), "story_e": lambda: dr.ref_stage_e("story_e")}
 
 
 def sources():
@@ -54,13 +55,18 @@ def test_fw_demo_bit_exact(name):
 
     t0 = time.time()
     sim = run(f"fw_demo_{name}", sources(), "tb_fw_demo", "cocotb_fw_demo", test_dir=HERE, prepare=prep,
-              parameters={"SRAM_WORDS": sram_words(name)})
+              parameters={"SRAM_WORDS": sram_words(name), "STAGE": ref.get("stage", 0)})
     res = json.loads((sim / "results.json").read_text())
     print(f"fw_demo {name} [sim]: {res['cyc']} core clk, {res['nframes']} raster frames, "
           f"wall {time.time() - t0:.0f} s")
     assert res["sentinel"] == dr.DEMO_OK, f"sentinel {res['sentinel']:#x}"
     assert res["fence"] == ref["fences"], f"CP_FENCE {res['fence']} != {ref['fences']}"
-    assert (res["w0"], res["w1"]) == (ref["w0"], ref["w1"]), (hex(res["w0"]), hex(res["w1"]))
+    if ref["w1"] is None:       # stage_d: w1 = PERF_RASTER_CYC of the last frame (one 320x240 frame)
+        assert res["w0"] == ref["w0"], hex(res["w0"])
+        assert 1000 < res["w1"] < 2_000_000, f"PERF_RASTER_CYC {res['w1']}"
+        print(f"fw_demo {name}: last frame raster {res['w1']} core clk [sim]")
+    else:
+        assert (res["w0"], res["w1"]) == (ref["w0"], ref["w1"]), (hex(res["w0"]), hex(res["w1"]))
     assert res["underrun"] == 0, "scanout underrun"
     for tag, lo, _ in ref["dumps"]:
         got, want = bytes.fromhex(res[tag]), ref["want"][tag]

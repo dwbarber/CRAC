@@ -80,7 +80,7 @@ int main(void)
             text[t >> 2] |= (uint32_t)(unsigned char)out[0] << (8 * (t & 3u));
         else
             text[t >> 2] = (unsigned char)out[0];
-        if (crac_text(r, A(DEMO_OVL_FONT_OFF), A(DEMO_OVL_BUF_OFF), ST_TEXT_COL + 2 + t, ST_TEXT_ROW, out, 2) < 0)
+        if (crac_text(r, A(DEMO_OVL_FONT_OFF), A(DEMO_OVL_BUF_OFF), ST_TEXT_COL + 2 + t, ST_TEXT_ROW, out, DEMO_OVL_BPP) < 0)
             return demo_fail(DEMO_BAD_TXT);
         c1 = c2;
         c2 = nxt;

@@ -363,3 +363,10 @@ def test_rv32i_sra_srai_sign_extension():
     for i, (label, want) in enumerate(expected):
         got = res["words"][str(out_word_base + i)]
         assert got == want, f"{label}: got {got:#010x} want {want:#010x}"
+
+
+def test_csr_cdc_one_sided_resets():
+    """R2-1: CPU-only and GPU-only resets never launch, replay or hang a CSR transaction."""
+    srcs = [REPO / "rtl/common/rst_sync.sv", REPO / "rtl/common/sync2.sv", REPO / "rtl/croc/csr_cdc.sv",
+            HERE / "tb_csr_cdc_rdc.sv"]
+    run("csr_cdc_rdc", srcs, "tb_csr_cdc_rdc", "cocotb_csr_cdc_rdc", test_dir=HERE, testcase="one_sided_resets")

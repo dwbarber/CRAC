@@ -15,13 +15,16 @@ CFLAGS  := -march=rv32i -mabi=ilp32 -Os -ffreestanding -nostdlib -Wall -Wextra -
            -ffunction-sections -fdata-sections -I$(LIB) -I$(HERE)
 LDFLAGS := -Wl,--gc-sections -Wl,--no-warn-rwx-segments -lgcc
 
-DEMOS := rt_scene mandel_zoom story blur pong vtx_cull
+DEMOS := rt_scene mandel_zoom story blur pong vtx_cull stage_d mandel_zoom_e story_e
 SRAM_rt_scene    := 4096
 SRAM_mandel_zoom := 4096
 SRAM_story       := 4096
 SRAM_blur        := 4096
 SRAM_pong        := 4096
 SRAM_vtx_cull    := 4096
+SRAM_stage_d     := 8192
+SRAM_mandel_zoom_e := 4096
+SRAM_story_e     := 4096
 
 LIBDEPS := $(FW)/crt0.S $(LIB)/crac.c $(LIB)/crac.h $(LIB)/crac_regs.h $(FW)/link.ld
 DEPS_rt_scene    := $(HERE)rt_scene_cfg.h $(HERE)rt_scene_data.h
@@ -30,6 +33,12 @@ DEPS_story       := $(HERE)demo.h $(HERE)story_data.h
 DEPS_blur        := $(HERE)demo.h $(HERE)blur_data.h
 DEPS_pong        := $(HERE)demo.h
 DEPS_vtx_cull    := $(HERE)demo.h $(HERE)vtx_cull_data.h
+DEPS_stage_d     := $(HERE)demo.h $(HERE)pong.c
+DEPS_mandel_zoom_e := $(HERE)demo.h $(HERE)mandel_zoom.c $(HERE)mandel_zoom_data.h
+DEPS_story_e     := $(HERE)demo.h $(HERE)story.c $(HERE)story_data.h
+# Extra compiler flags per demo (they also reach libcrac)
+XFLAGS_mandel_zoom_e := -DCRAC_COMP_CTRL_EXTRA=0x8u
+XFLAGS_story_e       := -DCRAC_COMP_CTRL_EXTRA=0x8u
 
 all: $(DEMOS:%=$(O)/%.hex)
 
@@ -38,7 +47,7 @@ $(O)/link_%.ld: $(FW)/link.ld
 	sed 's/LENGTH = 4K/LENGTH = $*/' $< > $@
 
 $(O)/%.elf: $(HERE)%.c $(LIBDEPS) $$(DEPS_$$*) $(O)/link_$$(SRAM_$$*).ld
-	$(CC) $(CFLAGS) -DDEMO_SRAM_BYTES=$(SRAM_$*)u $(FW)/crt0.S $(HERE)$*.c $(LIB)/crac.c \
+	$(CC) $(CFLAGS) $(XFLAGS_$*) -DDEMO_SRAM_BYTES=$(SRAM_$*)u $(FW)/crt0.S $(HERE)$*.c $(LIB)/crac.c \
 	    -T $(O)/link_$(SRAM_$*).ld $(LDFLAGS) -o $@
 	$(SIZE) $@
 
