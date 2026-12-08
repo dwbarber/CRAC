@@ -53,6 +53,35 @@ controller.
 - Area: `crac_chip_core` 112.1 kGE, 8,728 flops (base 97.8 kGE) [synth, Yosys realistic gate set].
 - Basys 3 (`make bit TOP=top_gpu STAGE=3`): 11,035 LUT, 8,627 FF, WNS +0.642 ns at 50 MHz [measured].
 
+### Stage D: "Driven GPU" (`STAGE=4`, `crac_croc_top #(.STAGE(4))`)
+Stage C plus a Croc (RV32I) host: the command-processor ring buffer, the copy/fill engine and a 1 bpp text
+overlay, driven by C firmware through `sw/libcrac`.
+
+- Demo: `sw/demos/stage_d.c`, Pong with a score and frame HUD drawn through the copy engine and perf counters
+  read every frame: `pytest tb/fw_demo -k stage_d` (bit-exact, 467,244 raster clocks for the last frame [sim]).
+- Area: `crac_chip_core` 128.2 kGE, 10,495 flops [synth]; Croc adds about 32 kGE plus about 1.6 kGE for the
+  bridge (est.).
+- Basys 3 (`make bit TOP=top_gpu STAGE=4`): 12,131 LUT, 9,824 FF, 3 DSP, WNS +1.369 ns at 50 MHz [measured].
+
+### Stage E: "Compute & AI" (`STAGE=5`), the tapeout target
+Stage D plus the compute core with 2-thread latency hiding (`COMP_CTRL[3]`) and the int8 tensor MAC.
+
+- Demos: `sw/demos/mandel_zoom_e.c` (Mandelbrot zoom) and `story_e.c` (int8 text generator), with 1 bpp
+  captions: `pytest tb/fw_demo -k _e` (both bit-exact; Mandelbrot 1,282,010 core clocks with 2 threads,
+  1,378,010 with one [sim]).
+- Area: `crac_chip_core` 159.9 kGE, 12,786 flops [synth]; about 193 kGE with Croc (est.).
+- Basys 3 (`make bit TOP=top_gpu STAGE=5`): 15,569 LUT, 12,123 FF, 4 DSP, WNS +0.884 ns at 50 MHz [measured].
+
+### Stage F (`STAGE=6`, pad ring `chip_rgb444_bus2`)
+Stage E plus the ray-tracing unit with RT frame mode, the overlay back at 2 bpp and the second PSRAM bus
+(`PSRAM_BUS2_EN`, the `*_bus2` tops).
+
+- Demo: `sw/demos/rt_scene.c` on the Stage F profile: `pytest tb/fw_rt` (RT frame and overlay bit-exact,
+  815,010 core clocks [sim]); `pytest tb/rt -k ram_b_bus2` runs the BVH2 batch from RAM B on bus 2.
+- Area: `crac_chip_core_bus2` 205.6 kGE, 16,448 flops [synth].
+- Basys 3 (`make bit TOP=top_gpu STAGE=6`): 19,275 LUT (93% of the xc7a35t), 15,048 FF, 11 DSP,
+  WNS +0.527 ns at 50 MHz [measured].
+
 ## Simulation & Verification (WSL Ubuntu)
 
 ```bash
