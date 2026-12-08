@@ -1,0 +1,321 @@
+# CRAC class presentation (ECE574, 2026-12-09, AK 232). 15:00 hard stop, then 3 min Q&A.
+# Edit freely: text, secs, presenter. Run `python3 slides/crac_slides.py check` after every edit.
+# Anything with TODO is a number or file only you two have. Never put a number here you can't defend in Q&A.
+#
+# kinds: "title" | "static" (default) | "demo" (has [slide.demo])
+# visuals on static slides (one per slide): image = "file.png" | table = [[...], ...] | bars = {labels, values, unit}
+# layout = "split" | "stack"; split = 0.5 (bullet column width); "- " at the start of a bullet = sub-bullet
+# demo: model = builtin name or .obj path, shader, palette, ramp (4|8|16), color, flat, scale; or scene = "stage_b" | "flat_vs_gouraud"
+# demo keys: "model:NAME" "scene:NAME" "shader:next" "shader:fog" "ramp:16:ocean_16" "flat" "spin"
+#            "toggle:dither2x2" "toggle:jitter" "toggle:scanlines" "toggle:softh"
+
+[deck]
+limit_secs = 1080
+pdf_name = "CRAC_slides.pdf"
+# Present on the STAGE=3 bitstream (build/vivado/top_gpu_stage3.bit). ovl_bpp only matters if the
+# commented-out Stage D-F demos come back: overlay depth of the loaded build, STAGE=6 -> 2, STAGE=4/5 -> 1.
+ovl_bpp = 2
+# font = "fonts/MyFont.ttf"        # optional; default finds DejaVu / Liberation / Arial
+# font_bold = "fonts/MyFont-Bold.ttf"
+
+# ------------------------------------------------------------------ 1
+[[slide]]
+id = "title"
+kind = "title"
+presenter = "Ryan"
+secs = 25
+title = "CRAC: Croc Rasterizer Accelerator Chip"
+subtitle = "A self-contained 3D GPU for TSMC 180 nm"
+lines = ["Ryan Ranjitkar  &  TODO partner name", "ECE574 Advanced Digital Systems Design, Fall 2026"]
+hero = "Every slide here is drawn live by CRAC"
+model3d = { model = "text:CRAC", size = 38, spin = [0, 2], rot = [0, 0], pdf_frame = 0 }
+# image = "assets/incoming/wpi_logo.png"   # official PNG from WPI Marketing; not committed
+notes = "Open on the hook: this deck is not on a laptop, it comes out of our chip's VGA path (FPGA build of the tapeout RTL)."
+
+# ------------------------------------------------------------------ 2
+[[slide]]
+id = "objectives"
+section = "Objectives"
+presenter = "Ryan"
+secs = 60
+title = "Design objectives and constraints"
+split = 0.62
+bullets = [
+  "Real-time 3D on a 2x2 mm 180 nm die, no host CPU",
+  "- Boots from QSPI flash, VGA 640x480 @ 60 Hz",
+  "One 4-bit QSPI link shared by scanout, raster, geometry, textures",
+  "Fit the die first, then frame rate (>= 20 fps at ~500 tris)",
+  "Croc CPU replaced by fixed-function hardware (instructor OK)",
+]
+model3d = { model = "chip", rot = [28, 0], spin = [0, 2] }
+notes = "Say why bandwidth, not logic, is the limiting resource."
+
+# ------------------------------------------------------------------ 3
+[[slide]]
+id = "architecture"
+section = "Architecture"
+presenter = "Ryan"
+secs = 70
+title = "Architecture"
+image = "assets/incoming/block_diagram.png"   # export CRAC.drawio, keep labels big
+layout = "split"
+split = 0.42
+bullets = [
+  "Boot FSM",
+  "Object walker + geometry",
+  "Rasterizer + pixel shader",
+  "Texture fetch",
+  "psram_ctrl: 5-port arbiter, QPI PHY",
+  "Scanout, 2x scaler, palette",
+]
+notes = "Walk the diagram left to right: memory in, triangles through, pixels out."
+
+# ------------------------------------------------------------------ 4
+[[slide]]
+id = "geometry"
+section = "Architecture"
+presenter = "TODO partner"
+secs = 60
+title = "Boot and geometry engine"
+bullets = [
+  "Boot FSM: 150 us wait, PSRAM reset, QPI mode, copy model from flash",
+  "Object walker: double-buffered table, up to 16 objects",
+  "Geometry: rotate (sine LUT), MVP + perspective divide",
+  "- Back-face cull, per-vertex N.L lighting",
+  "One multiplier and one divider, time-multiplexed",
+]
+model3d = { model = "../assets/models/suzanne.obj", smooth8 = true, dither = false, soft_h = true, spin = [0, 2], rot = [0, 128] }
+notes = "Partner's blocks. Mention the shared multiplier as the area trade-off."
+
+# ------------------------------------------------------------------ 5
+[[slide]]
+id = "demo_geometry"
+section = "Live"
+presenter = "TODO partner"
+secs = 50
+title = "Live: geometry + pixel shaders"
+bullets = ["Rotation, lighting and culling in hardware", "32-byte programmable pixel shader"]
+demo = { model = "icosphere", shader = "off" }
+keys = { "1" = "model:torus", "2" = "model:combo", "3" = "model:saturn", "4" = "model:city", "5" = "smooth_suzanne", "s" = "shader:next", "x" = "spin" }
+notes = "Press 5 for 16-shade smooth Suzanne, s to cycle fog / wave / pattern / zbands. Don't spend more than 50 s here."
+
+# ------------------------------------------------------------------ 6
+[[slide]]
+id = "raster"
+section = "Architecture"
+presenter = "Ryan"
+secs = 60
+title = "Rasterizer and shading"
+bullets = [
+  "Edge functions + bounding box; row walker tests covered pixels only",
+  "Interpolates Z and intensity; early-Z test",
+  "Gouraud ramps + Bayer dither into a 16-color palette",
+  "- No extra framebuffer traffic: still 4 bits per pixel",
+  "16-pixel span buffer -> PSRAM row bursts",
+]
+model3d = { model = "torus", color = "red", spin = [1, 3] }
+
+# ------------------------------------------------------------------ 7
+[[slide]]
+id = "demo_shading"
+section = "Live"
+presenter = "Ryan"
+secs = 45
+title = "Live: flat vs Gouraud"
+bullets = ["Same mesh twice, one shading bit differs"]
+demo = { scene = "flat_vs_gouraud" }
+keys = { "1" = "toggle:dither2x2", "2" = "ramp:16:ocean_16", "3" = "scene:flat_vs_gouraud" }
+notes = "Left = Gouraud + dither, right = flat. 1 = 2x2 vs 4x4 dither, 2 = 16-shade ramp, 3 = back."
+
+# ------------------------------------------------------------------ 8
+[[slide]]
+id = "demo_textures"
+section = "Live"
+presenter = "Ryan"
+secs = 40
+title = "Live: textures + multiple objects"
+bullets = ["4 bpp textures, 4 objects from one object table"]
+demo = { scene = "stage_b" }
+keys = { "1" = "toggle:jitter", "2" = "toggle:scanlines", "3" = "toggle:softh" }
+notes = "1 = dithered texture sampling, 2 = scanlines, 3 = soft horizontal upscale (FPGA RGB444 build)."
+
+# ------------------------------------------------------------------ Stage overview (before the Stage C demo)
+[[slide]]
+id = "stages"
+section = "Architecture"
+presenter = "Ryan"
+secs = 30
+title = "Chip iterations: Stages A-C"
+layout = "stack"
+bullets = ["Each stage adds hardware to the last; all verified live on Basys 3", "Fixed-function only: no on-chip CPU"]
+table = [
+  ["Stage", "Adds (hardware)", "Area"],
+  ["A", "Raster, Z, geometry, shader, boot, VGA", "Graphics"],
+  ["B", "4 bpp textures, 16-object table", "Graphics"],
+  ["C", "Tiled tex cache, mipmaps, screen-door", "Graphics"],
+]
+notes = "We stop at Stage C. Later stages (command processor, compute, ray tracing) were prototyped in RTL but are out of scope for this chip."
+
+# ------------------------------------------------------------------ Stage C live demo
+[[slide]]
+id = "demo_stage_c"
+section = "Live"
+presenter = "Ryan"
+secs = 40
+title = "Live: Stage C — Polished Pixels"
+bullets = ["4x4 tiled texture cache + mipmaps", "Screen-door glass + anim_ctrl UV scroll"]
+demo = { scene = "stage_c" }
+keys = { "1" = "toggle:softh", "2" = "toggle:tiled", "3" = "toggle:screendoor", "4" = "toggle:mipmap", "5" = "toggle:scroll" }
+notes = "1=soft-H, 2=4x4 tiled cache, 3=screendoor, 4=mipmaps, 5=UV scroll."
+
+# ---- Stages D-F live demos: out of scope for the talk (we stop at Stage C). Uncomment to bring them back;
+# ---- they need the STAGE=6 bitstream (set [deck] ovl_bpp to match).
+# [[slide]]
+# id = "demo_stage_d"
+# section = "Live"
+# presenter = "Ryan"
+# secs = 40
+# title = "Live: Stage D — CmdProc, DMA & Overlay"
+# bullets = ["Ring-buffer command processor + Copy/Fill DMA", "Hardware 1 bpp overlay plane (zero misses)", "Fed by an external host: no on-chip CPU"]
+# demo = { scene = "stage_d" }
+# keys = { "1" = "toggle:ovl", "2" = "stage_d:pong", "3" = "stage_d:dma" }
+# notes = "1=toggle 1bpp HUD, 2=run 18 frames cmd_proc Pong, 3=256 KB RAM A<->B DMA test."
+#
+# [[slide]]
+# id = "demo_stage_e"
+# section = "Live"
+# presenter = "Ryan"
+# secs = 45
+# title = "Live: Stage E — 2T Compute & Tensor AI"
+# bullets = ["2-thread 16-bit Mandelbrot compute core", "int8 tensor MAC Story LM -> HELLO CRAC GPU."]
+# demo = { scene = "stage_e" }
+# keys = { "1" = "stage_e:bench", "2" = "stage_e:zoom", "3" = "stage_e:pal", "4" = "stage_e:lm" }
+# notes = "1=1T vs 2T benchmark, 2=zoom fractal, 3=cycle RGB444 palettes, 4=run int8 Story LM."
+#
+# [[slide]]
+# id = "demo_stage_f"
+# section = "Live"
+# presenter = "Ryan"
+# secs = 50
+# title = "Live: Stage F — Ray Tracing & 2bpp Overlay"
+# bullets = ["Hardware BVH2 + fixed-point MT shadows/shading", "2 bpp (4-color) hardware overlay HUD"]
+# demo = { scene = "stage_f" }
+# keys = { "1" = "stage_f:full", "2" = "stage_f:left", "3" = "stage_f:right", "4" = "toggle:ovl" }
+# notes = "Loads fast 160x120 preview (~3.5 s); 1=full 320x240 (~17 s), 2/3=orbit camera, 4=toggle 2bpp HUD."
+
+# ------------------------------------------------------------------ 9
+[[slide]]
+id = "memory"
+section = "Architecture"
+presenter = "TODO partner"
+secs = 60
+title = "Memory system and display path"
+bullets = [
+  "APS6404L QSPI PSRAM; arbiter serves scanout first",
+  "Scanout takes 55 % of the link at SCK 25 MHz, 23 % at 50 MHz [model]",
+  "Burst caps keep CS low < 8 us (tCEM)",
+  "320x240 4 bpp, double-buffered, 8-bit Z; 2x scaler at scanout",
+]
+model3d = { model = "psram", spin = [1, 2] }
+notes = "Scaling at scanout instead of a 640x480 buffer saves 4x memory and fill."
+
+# ------------------------------------------------------------------ 10
+[[slide]]
+id = "verification"
+section = "Verification"
+presenter = "TODO partner"
+secs = 80
+title = "Verification strategy"
+bullets = [
+  "Python golden model (cracmodel), bit-exact with the RTL",
+  "cocotb benches per block: TODO N tests (pytest --collect-only)",
+  "Frame-level: every scene rendered in RTL sim vs golden (framecheck-all)",
+  "APS6404L PSRAM model + chip-level pad sim + gate-level sim",
+  "FPGA: PRBS memory soak, SCK x sample-delay sweep, underrun counter",
+  "Coverage: TODO (line/toggle numbers or what you measured)",
+]
+notes = "Graded on completeness: say how you decided you had enough tests."
+
+# ------------------------------------------------------------------ 11
+[[slide]]
+id = "optimizations"
+section = "Optimizations"
+presenter = "TODO partner"
+secs = 80
+title = "Design optimizations"
+layout = "stack"
+bullets = ["Bandwidth is the budget: every change traded logic for fewer PSRAM clocks"]
+table = [
+  ["Change", "Effect"],
+  ["Row bursts, not 4-px loop", "2.96M -> 1.19M clk/frame [model]"],
+  ["2x scaler at scanout", "4x less FB memory and fill"],
+  ["Shared mult/div (geometry)", "TODO kGE saved [synth]"],
+  ["Croc CPU removed", "TODO kGE saved [synth]"],
+  ["1-D texture line cache", "10.35 -> 8.15 fps, reverted [FPGA]"],
+]
+notes = "The texture cache is a good negative result: measured slower on hardware, so we dropped it."
+
+# ------------------------------------------------------------------ 12
+[[slide]]
+id = "implementation"
+section = "Implementation"
+presenter = "Ryan"
+secs = 80
+title = "Synthesis and layout results"
+layout = "stack"
+bullets = ["Genus + Innovus, WPI180D flow (Stage A)"]
+table = [
+  ["Metric", "Post-synthesis", "Post-layout"],
+  ["Clock (typ corner)", "TODO", "80 MHz (12.5 ns)"],
+  ["Setup / hold slack", "TODO", "+4 ps / +21 ps"],
+  ["Cells / flops", "TODO", "25.8k / 6.3k"],
+  ["Cell area / core", "TODO", "0.67 / 2.72 mm2 (24.6 %)"],
+  ["Power (Joules)", "TODO", "TODO"],
+  ["Critical path", "TODO", "TODO"],
+]
+notes = "Be upfront: typical corner only, 55 Innovus DRC violations still open, no Calibre yet."
+
+# ------------------------------------------------------------------ 13
+[[slide]]
+id = "layout"
+section = "Implementation"
+presenter = "TODO partner"
+secs = 30
+title = "Layout"
+image = "assets/incoming/layout.png"     # die-level screenshot; ask the instructor first (TSMC NDA); never commit
+bullets = []
+
+# ------------------------------------------------------------------ 14
+[[slide]]
+id = "related"
+section = "Related work"
+presenter = "TODO partner"
+secs = 60
+title = "Related work"
+layout = "stack"
+bullets = ["TODO: add at least one IEEE/ACM paper row (course requirement)"]
+table = [
+  ["Design", "Node", "Size", "Clock", "Type"],
+  ["Croc/MLEM", "IHP 130", "5 mm2", "72 MHz", "RISC-V MCU"],
+  ["TinyGPU v3", "SKY130", "6x4 tiles", "25 MHz", "3D raster"],
+  ["Borg", "GF180", "3.9x5.1 mm", "5 MHz", "FP32 GPU"],
+  ["CRAC", "TSMC 180", "2x2 mm", "80 MHz", "3D raster"],
+]
+notes = "Clock figures are what each project reports; say which are measured vs sign-off."
+
+# ------------------------------------------------------------------ 15
+[[slide]]
+id = "summary"
+section = "Summary"
+presenter = "Ryan"
+secs = 35
+title = "Summary"
+hero = "Thanks! Questions?"
+bullets = [
+  "Full pipeline running on FPGA from the tapeout RTL",
+  "Stages A-C verified live on Basys 3, no on-chip CPU",
+  "Stage A layout closes at 80 MHz (typical corner)",
+  "Next: DRC clean-up, slow-corner timing, Calibre DRC/LVS",
+]
+ramps = ["grey", "red", "gold", "green"]
+model3d = { model = "croc", spin = [0, 2], rot = [16, 0] }
