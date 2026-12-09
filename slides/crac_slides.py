@@ -623,7 +623,8 @@ def mesh_scene(deck, m, codes, names, box, backdrop):
     off and the slide text around the box survives."""
     from cracmodel import geom, image, shader
     m = resolve_model(deck, m)
-    parts = normalize_parts(load_parts(deck, m))
+    saturn = m.get("model") == "saturn"
+    parts = [] if saturn else normalize_parts(load_parts(deck, m))
     x0, y0, x1, y1 = box
     cx, cy, w, h = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0
     r_px = float(m.get("size", 0.40 * min(w, h)))
@@ -633,6 +634,15 @@ def mesh_scene(deck, m, codes, names, box, backdrop):
     smooth8 = bool(m.get("smooth8", False))
     dither_opt = bool(m.get("dither", not m.get("flat", False) and not smooth8))
     models, textures, objs, base = b"", b"", [], 0x1040000
+    if saturn:
+        planet = image.parse(image.saturn_image())
+        models = planet["payload"]
+        flags = geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_GOURAUD
+        if any(spin):
+            flags |= geom.OBJ_FLAG_SPIN
+        objs.append(geom.ObjEntry(model_base=base, ntri=planet["ntri"], flags=flags, pos=pos,
+                                  scale=q88(r_u / 1.57), ax=rot[0] & 255, ay=rot[1] & 255,
+                                  sp_ax=spin[0] & 255, sp_ay=spin[1] & 255))
     for mesh, ramp, flat, keep, uvs in parts:
         if smooth8 and uvs is None and not keep:
             pb, rl2, g_on, d_on = 8, 2, True, dither_opt
@@ -855,6 +865,24 @@ def chip_index(deck, fonts, i, bits):
     return to_index(draw_slide(deck, fonts, i, 1, False, bits), bits)
 
 
+def arranged_scene(deck, models, codes, names):
+    """Join independently framed models into one object table and shared palette."""
+    from cracmodel import image
+    objects, payload, textures = [], bytearray(), bytearray()
+    for model in models:
+        x, y, w, h = model["box"]
+        scene = image.parse(mesh_scene(deck, model, codes, names, (x, y, x + w, y + h), backdrop=True))
+        for obj in scene["objs"]:
+            obj.model_base += len(payload)
+            obj.tex_base_u16 += len(textures) >> 7
+        objects.extend(scene["objs"])
+        payload.extend(scene["payload"])
+        textures.extend(scene["textures"])
+    from cracmodel import shader
+    return image.build_scene_v2(objects, bytes(payload), textures=bytes(textures), palette=codes,
+                                shader=shader.TEX_4BPP_SHADE if textures else b"")
+
+
 def _hybrid_data(deck, fonts, i):
     """Full hybrid data: (idx, img, regs[(hi, lo)], pal_rgb, box)."""
     s = deck["slide"][i]
@@ -876,7 +904,11 @@ def _hybrid_data(deck, fonts, i):
             idx, _ = edited_index(deck, s, 2, fixed=codes)
         else:
             idx, _ = to_index(draw_slide(deck, fonts, i, 1, False, 2), 2, fixed=codes)
-    img = mesh_scene(deck, m3d, codes, s.get("ramps", DEFAULT_RAMPS), box, backdrop=True)
+    names = s.get("ramps", DEFAULT_RAMPS)
+    if "models" in m3d:
+        img = arranged_scene(deck, m3d["models"], codes, names)
+    else:
+        img = mesh_scene(deck, m3d, codes, names, box, backdrop=True)
     return idx, img, regs, pal_rgb, box
 
 

@@ -308,6 +308,22 @@ notes = ""
 # ------------------------------------------------------------------ 15
 
 [[slide]]
+id = "gallery"
+section = "Gallery"
+presenter = "David"
+secs = 30
+title = "Gallery: drawn by Æther"
+ramps = ["grey", "gold", "blue", "green"]
+[slide.model3d]
+box = [0, 29, 320, 211]
+pdf_frame = 0
+models = [
+    { model = "goat", size = 74, box = [6, 34, 187, 193], spin = [0, 1], rot = [-8, 63] },
+    { model = "teapot", color = "grey", size = 40, box = [200, 34, 114, 91], spin = [0, 1], rot = [12, 18] },
+    { model = "saturn", size = 39, box = [200, 134, 114, 91], spin = [0, 2], rot = [8, 16] },
+]
+
+[[slide]]
 id = "questions"
 section = "Summary"
 presenter = "Ryan"
