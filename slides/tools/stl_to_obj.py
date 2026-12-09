@@ -45,7 +45,7 @@ def clean(vertices, faces, minimum):
     return vertices[used], remap.reshape(-1, 3)
 
 
-def simplify(triangles, budget, minimum=8):
+def simplify(triangles, budget, minimum=8, quadric=False):
     if not triangles.size or not np.isfinite(triangles).all():
         raise ValueError("STL must contain finite triangle coordinates")
     points = triangles.reshape(-1, 3)
@@ -57,6 +57,18 @@ def simplify(triangles, budget, minimum=8):
     vertices, inverse = np.unique(points.round(6), axis=0, return_inverse=True)
     vertices, faces = clean(vertices, inverse.reshape(-1, 3), minimum)
     if len(faces) <= budget:
+        return vertices, faces
+
+    if quadric:
+        import pyfqmr
+
+        simplifier = pyfqmr.Simplify()
+        simplifier.setMesh(vertices, faces)
+        simplifier.simplify_mesh(target_count=budget, aggressiveness=5, preserve_border=True, verbose=False)
+        vertices, faces, _ = simplifier.getMesh()
+        vertices, faces = clean(vertices, faces, minimum)
+        if len(faces) > budget:
+            raise ValueError("quadric simplification could not reach the requested budget")
         return vertices, faces
 
     # Merge vertices in progressively coarser cells, placing each at its centroid.
@@ -86,15 +98,22 @@ def main():
     parser.add_argument("--triangles", type=int, required=True)
     parser.add_argument("--min-component", type=int, default=8)
     parser.add_argument("--scale", type=float, default=2.0, help="longest dimension of the output")
+    parser.add_argument("--quadric", action="store_true", help="use quadric edge collapse (requires pyfqmr)")
+    parser.add_argument("--pose", choices=("stl", "z-up", "a320neo"), default="stl",
+                        help="orient a Z-up mesh or align the A320neo for the slide renderer")
     args = parser.parse_args()
     if min(args.triangles, args.min_component, args.scale) <= 0:
         parser.error("triangle budget, component threshold and scale must be positive")
     triangles = read_stl(args.input)
-    vertices, faces = simplify(triangles, args.triangles, args.min_component)
+    vertices, faces = simplify(triangles, args.triangles, args.min_component, args.quadric)
     if not len(faces):
         parser.error("no faces survived cleanup")
     lo, hi = vertices.min(axis=0), vertices.max(axis=0)
     vertices = (vertices - (lo + hi) / 2) * (args.scale / (hi - lo).max())
+    if args.pose == "z-up":
+        vertices = vertices[:, [0, 2, 1]] * [1, 1, -1]
+    elif args.pose == "a320neo":
+        vertices = vertices[:, [1, 2, 0]]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w") as out:
         for x, y, z in vertices:

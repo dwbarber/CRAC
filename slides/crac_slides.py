@@ -64,6 +64,7 @@ RAMPS = {
     "grey": [(0, 0, 0), (1, 1, 1), (2, 2, 2), (3, 3, 3)], "red": [(1, 0, 0), (2, 0, 0), (3, 0, 0), (3, 1, 1)],
     "green": [(0, 1, 0), (0, 2, 0), (0, 3, 0), (1, 3, 1)], "blue": [(0, 0, 1), (0, 1, 2), (0, 2, 3), (1, 3, 3)],
     "gold": [(1, 1, 0), (2, 2, 0), (3, 3, 0), (3, 3, 2)], "cyan": [(0, 1, 1), (0, 2, 2), (0, 3, 3), (2, 3, 3)],
+    "silver": [(1, 1, 1), (2, 2, 2), (2, 2, 2), (3, 3, 3)],
     "cream": [(1, 1, 0), (2, 2, 1), (3, 3, 2), (3, 3, 3)], "purple": [(1, 0, 1), (2, 0, 2), (3, 0, 3), (3, 1, 3)],
 }
 DEFAULT_RAMPS = ["grey", "red", "gold", "blue"]     # grey first: index 0 = black background, 3 = white text
@@ -544,7 +545,7 @@ def q88(x):
 
 def resolve_model(deck, options):
     defaults = deck.get("models", {}).get(options.get("model"), {})
-    return {**options, **defaults} if defaults else options
+    return {**defaults, **options, "model": defaults["model"]} if defaults else options
 
 
 def load_parts(deck, m):
@@ -568,7 +569,7 @@ def load_parts(deck, m):
         uvs = clamped_uvs(path, len(t))
     if m.get("tex") and uvs is None:
         raise ValueError(f"{src}: tex given but the OBJ has no vt coordinates")
-    return [((v, t, vn), color, flat, False, uvs if m.get("tex") else None)]
+    return [((v, t, vn), color, flat, bool(m.get("preserve_winding")), uvs if m.get("tex") else None)]
 
 
 def clamped_uvs(path, ntri):

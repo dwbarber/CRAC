@@ -23,8 +23,8 @@ stills = ["title", "objectives", "geometry", "raster", "memory", "verification",
 
 # Models selectable with model:NAME.
 [models]
-a320neo = { model = "assets/a320neo/a320neo.obj", color = "grey" }
-goat = { model = "assets/goat/goat.obj", color = "gold" }
+a320neo = { model = "assets/a320neo/a320neo.obj", color = "grey", preserve_winding = true }
+goat = { model = "assets/goat/goat.obj", color = "gold", preserve_winding = true }
 wpi_campus = { model = "assets/wpi_campus/wpi_campus.obj", color = "grey" }
 croc_source = { model = "assets/croc/croc_source.obj", color = "green", ramps = ["grey", "red", "gold", "green"] }
 gompei = { model = "assets/gompei/gompei.obj", tex = "assets/gompei/gompei_tex.bin", palette6 = [0, 21, 42, 63, 16, 32, 48, 53, 20, 36, 56, 61, 1, 2, 7, 27] }
@@ -237,7 +237,8 @@ presenter = "Ryan"
 secs = 80
 title = "Verification strategy"
 bullets = ["Unit testbenches on cocotb", "APS6404L timing model checks the QSPI controller", "Edge cases: thin and off-screen triangles, Z ties, UV wraparound", "Tested on the Basys 3"]
-model3d = { model = "a320neo", color = "grey", size = 67, box = [0, 126, 320, 114], spin = [0, 1], rot = [-17, 8], pdf_frame = 0 }
+ramps = ["grey", "red", "gold", "silver"]
+model3d = { model = "a320neo", color = "silver", size = 54, box = [0, 110, 320, 118], spin = [0, 1], rot = [-22, 19], pdf_frame = 0 }
 notes = "Unit testbenches in cocotb cover each block alone: the memory controller, the rasterizer, scanout. Verilator runs the whole chip with fake memories.\nThe PSRAM model enforces the real chip's timing rules. If our controller violates one, the test fails.\nAssertions catch problems automatically. The big one is a scanout underrun, which would make the screen glitch.\nEdge-case tests target the usual rasterizer failures: very thin or off-screen triangles, depth ties, and texture coordinates wrapping around.\nWe then run the same design on the Basys 3 with the real PSRAM and flash. VGA gives a visual check: if something's wrong, you can see it on screen.\nResult: 122 tests pass in simulation. On hardware it runs at 15.6–20.6 fps with zero underruns [measured]."
 
 # ------------------------------------------------------------------ 11
