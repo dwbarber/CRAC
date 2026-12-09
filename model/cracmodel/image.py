@@ -142,7 +142,8 @@ def pack_texture_4bpp(src, palette=None) -> bytes:
 
 
 def render_v2_frames(img: bytes, nframes: int = 1, pads=None, uv_en: bool = True, tex_cache: int = 1,
-                     tex_jitter: bool = False, screendoor: int = 0, mip_cfg: int = 0, tex_tiled: bool = False):
+                     tex_jitter: bool = False, screendoor: int = 0, mip_cfg: int = 0, tex_tiled: bool = False,
+                     bayer2: bool = False):
     """Render nframes of a parsed v2 CRAC image bit-exact against Stage B RTL (incl. per-obj tex_base).
     screendoor / mip_cfg / tex_tiled: CSR_SCREENDOOR, CSR_MIP_CTRL[5:0] and RASTER_OPT[2] held for the
     whole run (the Stage C chip profile; 0 = the parent behaviour)."""
@@ -163,7 +164,8 @@ def render_v2_frames(img: bytes, nframes: int = 1, pads=None, uv_en: bool = True
                 if h.op == record.OP_TRI:
                     raster.draw(h, vs, col, rnd.z, (rnd.prog, rnd.plen, rnd.nframe), uv_en,
                                 tex_mem=(p["textures"] or None), tex_base=tbase, tex_bpp=4, tex_cache=tex_cache,
-                                tex_jitter=tex_jitter, screendoor=screendoor, tex_tiled=tex_tiled, mip_cfg=mip_cfg)
+                                tex_jitter=tex_jitter, screendoor=screendoor, tex_tiled=tex_tiled,
+                                mip_cfg=mip_cfg, bayer2=bayer2)
         frames.append(col.copy())
         rnd.back ^= 1
         rnd.nframe += 1
