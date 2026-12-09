@@ -356,6 +356,7 @@ def live_demo_ops(deck, i, rec):
     rec.ops = quiesce_ops()
     rec.blank()
     sh.st = dict(s["demo"])
+    sh.opts = {"dither2x2": sh.st.get("dither2x2", False)}
     with stage_c_tumble(deck):
         sh.upload_demo()
     if sh.st.get("scene") == "stage_c" and not deck.get("standalone", {}).get("stage_c_scroll", False):
@@ -469,7 +470,7 @@ def anim_frames(deck, fonts, i, n, step):
         img = cs.demo_image(deck, st)
         p = image.parse(img)
         if p["version"] == 2:
-            fr = image.render_v2_frames(img, nframes=n * step)
+            fr = image.render_v2_frames(img, nframes=n * step, bayer2=st.get("dither2x2", False))
         else:                                       # single-model image: crac_uart.upload_image's pose / SPIN
             pose = geom.Pose(24, 0, 229, dist=p["dist"], spin=(1, 3, 0), spin_en=st.get("spin", True))
             fr = []
