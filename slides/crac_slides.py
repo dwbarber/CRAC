@@ -718,7 +718,10 @@ def demo_image(deck, st: dict) -> bytes:
             return image.stage_b_demo_scene()
         if name == "flat_vs_gouraud":
             ramp = int(st.get("ramp", 4))
-            palette = image.PALETTES[st.get("palette") or "ocean_16"] if ramp == 16 else None
+            palette = image.PALETTES[st.get("palette") or "ocean_16"] if ramp == 16 or st.get("palette") else None
+            if ramp == 4 and palette is not None:
+                shades = [palette[i] for i in (3, 7, 11, 15)]
+                palette = list(image.PALETTES["default"][:8]) + shades * 2
             return flat_vs_gouraud_scene(ramp, palette)
         raise ValueError(f"unknown scene {name!r} (stage_b | flat_vs_gouraud)")
     registered = st.get("model") in deck.get("models", {})

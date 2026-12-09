@@ -19,7 +19,7 @@ ovl_bpp = 2
 # font_bold = "fonts/MyFont-Bold.ttf"
 
 [standalone]
-stills = ["title", "objectives", "geometry", "raster", "demo_shading", "demo_stage_c", "memory", "verification", "related", "gallery", "questions"]
+stills = ["title", "objectives", "geometry", "raster", "memory", "verification", "related", "gallery", "questions"]
 
 # Models selectable with model:NAME.
 [models]
@@ -151,7 +151,7 @@ presenter = "Ryan"
 secs = 45
 title = "Live: flat vs Gouraud"
 bullets = ["Same mesh twice, one shading bit differs"]
-demo = { scene = "flat_vs_gouraud", dither2x2 = true, ramp = 16, palette = "ocean_16" }
+demo = { scene = "flat_vs_gouraud", dither2x2 = true, ramp = 16, palette = "green_16" }
 keys = { "1" = "toggle:dither2x2", "2" = "ramp", "3" = "reset" }
 notes = "Left = Gouraud + dither, right = flat. 1 = 2x2 vs 4x4 dither, 2 = 16 or 4 shades, 3 = reset."
 
