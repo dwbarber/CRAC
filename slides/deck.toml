@@ -308,12 +308,12 @@ layout = "stack"
 bullets = ["Genus + Innovus, WPI180D flow (Stage A)"]
 table = [
   ["Metric", "Post-synthesis", "Post-layout"],
-  ["Clock (typ corner)", "TODO", "80 MHz (12.5 ns)"],
-  ["Setup / hold slack", "TODO", "+4 ps / +21 ps"],
-  ["Cells / flops", "TODO", "25.8k / 6.3k"],
-  ["Cell area / core", "TODO", "0.67 / 2.72 mm2 (24.6 %)"],
-  ["Power (Joules)", "TODO", "TODO"],
-  ["Critical path", "TODO", "TODO"],
+  ["Clock", "25 MHz", "25 MHz"],
+  ["Setup / hold slack", "-", "51 ps / 38 ps"],
+  ["Cells / flops", "30,825 / 7,792", "31,021 / 7,792"],
+  ["Cell area", "1.27 mm2", "1.26 mm2"],
+  ["Total area", "1.61 mm2", "2.78 mm2"],
+  ["Power", "133 mW", "174 mW"],
 ]
 notes = "Be upfront: typical corner only, 55 Innovus DRC violations still open, no Calibre yet."
 
