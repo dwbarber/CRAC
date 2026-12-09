@@ -94,7 +94,8 @@ table = [
   ["Best at", "Serial, branchy code", "Same math on lots of data"],
   ["Goal", "Low latency", "High throughput"],
 ]
-ramps = ["grey", "red", "gold", "green"]   # the GPU card texture uses these ramp slots
+ramps = ["grey", "red", "gold", "green"]   # slot names for the GPU card texture; colours from palette6
+palette6 = [0, 21, 42, 63, 17, 18, 39, 59, 5, 10, 31, 47, 1, 6, 22, 27]   # Æther logo: grey, violet, cyan, dusk blue
 model3d = { model = "assets/gpu/gpu_lowpoly.obj", tex = "assets/gpu/gpu_tex.bin", color = "green", size = 62, box = [0, 148, 320, 92], spin = [0, 1], rot = [-8, 0], pdf_frame = 0 }
 notes = "A GPU runs the graphics pipeline: transform the vertices, rasterize triangles into pixels, then shade every pixel. Each step is the same small calculation repeated thousands of times, so a GPU spends its transistors on many simple arithmetic units and on memory bandwidth.\nA CPU makes the opposite trade: a few complex cores with big caches and branch prediction, so one thread of serial, branchy code runs as fast as possible. GPUs instead feed their many cores from wide, high-bandwidth memory.\nÆther is a GPU in this sense, cut down to fit 2 mm x 2 mm: a fixed-function pipeline (geometry, rasterizer, a small programmable pixel shader) with off-chip PSRAM as its memory. Like a big GPU, memory bandwidth is the budget.\nThe card turning below is a generic low-poly graphics card, drawn live by Æther."
 
@@ -288,12 +289,12 @@ table = [
   ["Optimization", "Payoff"],
   ["Sine lookup table", "No trig hardware"],
   ["Back-face culling", "Fewer triangles drawn"],
-  ["Early-Z + skip-Z-clear", "Less depth traffic"],
+  ["Early-Z", "Less depth traffic"],
   ["Row bursts", "Sized to PSRAM limits"],
   ["4 bpp palette", "Gouraud with no extra framebuffer"],
   ["2x scaler at scanout", "Render 320x240, show 640x480"],
 ]
-notes = "Sine lookup table: rotation reads a small table, so there is no trig hardware.\nBack-face culling: triangles facing away are dropped before rasterizing. That roughly halves the triangles drawn and cuts memory traffic.\nEarly-Z + skip-Z-clear: depth is checked before any color write, so hidden pixels never reach memory. The Z buffer also isn't cleared every frame.\nRow bursts: pixels go to PSRAM in row-long bursts. Each burst is capped to the PSRAM's limit on how long chip-select can stay low (8 µs), so transfers are as long as is safe.\n4 bpp palette: a 16-color palette holds the shading ramps. Lighting and dither therefore add no framebuffer storage or traffic.\n2× scaler: a 640×480 framebuffer would cost 4× the memory and traffic, so we render small and scale at scanout."
+notes = "Sine lookup table: rotation reads a small table, so there is no trig hardware.\nBack-face culling: triangles facing away are dropped before rasterizing. That roughly halves the triangles drawn and cuts memory traffic.\nEarly-Z: depth is checked before any color write, so hidden pixels never reach memory.\nRow bursts: pixels go to PSRAM in row-long bursts. Each burst is capped to the PSRAM's limit on how long chip-select can stay low (8 µs), so transfers are as long as is safe.\n4 bpp palette: a 16-color palette holds the shading ramps. Lighting and dither therefore add no framebuffer storage or traffic.\n2× scaler: a 640×480 framebuffer would cost 4× the memory and traffic, so we render small and scale at scanout."
 
 # ------------------------------------------------------------------ 12
 
@@ -465,8 +466,8 @@ palette6 = [0, 0, 21, 63, 16, 37, 57, 58, 0, 16, 20, 36, 20, 40, 60, 61]
 box = [0, 29, 320, 211]
 pdf_frame = 0
 models = [
-    { model = "assets/people/hoodie/hoodie.obj", tex = "assets/people/hoodie/hoodie_tex.bin", color = "grey", size = 102, box = [4, 32, 154, 205], spin = [0, 1], rot = [0, 0] },
-    { model = "assets/people/quarterzip/quarterzip.obj", tex = "assets/people/quarterzip/quarterzip_tex.bin", color = "grey", size = 102, box = [162, 32, 154, 205], spin = [0, 1], rot = [0, 0] },
+    { model = "assets/people/hoodie/hoodie.obj", tex = "assets/people/hoodie/hoodie_tex.bin", color = "grey", size = 102, box = [4, 32, 154, 205], spin = [0, 0], rot = [0, 0] },
+    { model = "assets/people/quarterzip/quarterzip.obj", tex = "assets/people/quarterzip/quarterzip_tex.bin", color = "grey", size = 102, box = [162, 32, 154, 205], spin = [0, 0], rot = [0, 0] },
 ]
 
 [[slide]]

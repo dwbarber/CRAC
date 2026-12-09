@@ -8,10 +8,13 @@ mapped onto the matching part of the drawing, mirrored so the head lands on the 
   legs  y -0.756..-0.15  -> drawing legs + hooves
   body  y -0.15..0.45    -> sweater, neck roll and tail
   head  y  0.45..0.86    -> face and beard
-  horns y  > 0.86        -> hard hat
+  horns y  > 0.86        -> grey ringed horns, with the hard hat as a cap on the crown
 Texels are quantized to slot*4 + shade with the slide ramps grey (0), gold (1) and red (3); slot 2
 stays free for Saturn's blue in the gallery. Faces on the side where the projection would mirror
 the lettering use a u-flipped copy of the letter area, so "WPI" reads correctly from both sides.
+
+Faces that do not face the sides (|n.z| < SIDE_COS) take one solid colour from the texel at their
+centre instead of a smeared strip of the drawing.
 
 Writes slides/assets/goat/goat_tex.{bin,png,obj} (same names as make_goat_tex.py).
 """
@@ -24,6 +27,7 @@ from PIL import Image
 GOAT = Path(__file__).resolve().parent.parent / "assets" / "goat"
 N, K = 256, 0.5                    # texture size; u = 0.5 + x * K, v row = (0.5 - y * K) * 255
 GREY, GOLD, RED = 0, 1, 3
+SIDE_COS = 0.55                    # |n.z| above this: textured by the side projection
 PED_Y = -0.756
 
 # model y bands -> drawing boxes (x0, x1, y0, y1) in drawing pixels (1125 x 1125 source)
@@ -93,6 +97,46 @@ def fill_holes(tex, valid):
     return tex
 
 
+LETTERS_SRC = (360, 725, 468, 630)          # drawing box around "WPI"
+LETTERS_DST = (-0.24, 0.42, -0.11, 0.18)      # model x0, x1, y0, y1 on the side of the body
+SWATCHES = [("fur", GREY * 4 + 2), ("sweater", GOLD * 4 + 3), ("hoof", GREY * 4 + 1), ("ped", GREY * 4 + 2),
+            ("hat", GOLD * 4 + 3), ("rib", GOLD * 4 + 2), ("horn", GREY * 4 + 1)]
+
+
+def region(x, y):
+    """Part of the goat at model (x, y) in the side view."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    r = np.full(x.shape, "sweater", object)
+    r[(y >= 0.40) & (y < 0.50)] = "rib"                                 # turtleneck
+    r[(y >= -0.20) & (y < -0.14)] = "rib"                               # hem
+    r[(y < -0.20)] = "fur"                                              # legs
+    r[(y >= -0.26) & (y < -0.20) & (x < 0.05)] = "rib"                  # front cuffs
+    r[(x > 0.42) & (y > -0.14) & (y < 0.32)] = "fur"                    # tail
+    r[(y >= 0.50) | ((y >= 0.36) & (x < -0.40))] = "head"               # head, chin, beard
+    r[(y >= 0.74) & (y < 0.86) & (x > -0.36)] = "hat"                  # hard hat on the crown
+    r[y >= 0.86] = "horn"
+    r[(y < -0.64)] = "hoof"
+    r[y < PED_Y] = "ped"
+    return r
+
+
+def paste_letters(tex, cls, X, Y, reg):
+    """The drawing's red WPI and its dark outline on the side of the sweater (head-left orientation)."""
+    sx0, sx1, sy0, sy1 = LETTERS_SRC
+    dx0, dx1, dy0, dy1 = LETTERS_DST
+    m = (X >= dx0) & (X < dx1) & (Y >= dy0) & (Y < dy1) & (reg == "sweater")
+    fx = (X[m] - dx0) / (dx1 - dx0)                 # 0 at the head side; the drawing faces right
+    fy = (dy1 - Y[m]) / (dy1 - dy0)
+    px = (sx1 - fx * (sx1 - sx0)).astype(int)
+    py = (sy0 + fy * (sy1 - sy0)).astype(int)
+    src = cls[py, px]
+    keep = ((src >> 2) == RED) | (src == GREY * 4)   # letters and outline; the drawing's yellow -> our sweater
+    vals = tex[m]
+    vals[keep] = src[keep]
+    tex[m] = vals
+    return tex
+
+
 def main(argv):
     src = Path(argv[1]) if len(argv) > 1 else GOAT.parent / "incoming" / "goat_wpi.png"
     img = Image.open(src).convert("RGBA").resize((1125, 1125), Image.LANCZOS)
@@ -123,15 +167,28 @@ def main(argv):
                 vals, cnt = np.unique(col, return_counts=True)
                 tex[k, j] = vals[cnt.argmax()]
     valid = tex >= 0
-    tex = fill_holes(np.where(valid, tex, 0), valid)
-    # stone pedestal
+    drawing = fill_holes(np.where(valid, tex, 0), valid)     # head and hard hat come from here
     rng = np.random.default_rng(1)
-    ped = Y < PED_Y
-    tex[ped] = GREY * 4 + np.where(rng.random(ped.sum()) < 0.3, 1, 2)
+    noise = rng.random((N, N))
+    reg = region(X, Y)
+    fur = GREY * 4 + np.where(noise < 0.2, 1, np.where(noise > 0.9, 3, 2))
+    sweater = GOLD * 4 + np.where(noise < 0.12, 2, 3)
+    rib = GOLD * 4 + 2 + ((np.arange(N)[None, :] // 2) % 2).repeat(N, 0)   # vertical ribbing
+    hat = GOLD * 4 + np.where((np.arange(N)[:, None] % 6 == 0).repeat(N, 1), 2, 3)   # brim lines
+    horn = GREY * 4 + 1 + ((np.arange(N)[:, None] // 2) % 2).repeat(N, 1)             # ringed
+    tex = np.select([reg == "ped", reg == "hoof", reg == "fur", reg == "sweater", reg == "rib", reg == "hat",
+                     reg == "horn"],
+                    [GREY * 4 + np.where(noise < 0.3, 1, 2), GREY * 4 + np.where(noise < 0.5, 0, 1), fur, sweater, rib,
+                     hat, horn], drawing)
+    head = reg == "head"
+    tex[head & ((drawing >> 2) == GOLD)] = fur[head & ((drawing >> 2) == GOLD)]   # no sweater bits on the face
+    tex = paste_letters(tex, cls, X, Y, reg)
+    for k, (name, col) in enumerate(SWATCHES):              # solid colours for faces that do not face sideways
+        tex[16 * k:16 * k + 16, 0:16] = col
     tex = tex.astype(np.uint8)
 
-    # letters: box of the red lettering in texel space, mirrored copy to the right of the texture
-    ry, rx = np.nonzero(((tex >> 2) == RED) & (Y > -0.15) & (Y < 0.45))      # sweater band only
+    # letters: box of the red lettering in texel space (mirrored on one side of the goat)
+    ry, rx = np.nonzero(((tex >> 2) == RED) & (Y > -0.2) & (Y < 0.4))
     lu0, lu1, lv0, lv1 = rx.min() - 2, rx.max() + 3, ry.min() - 2, ry.max() + 3
     letters = (lu0, lu1, lv0, lv1)
 
@@ -153,8 +210,17 @@ def write_obj(v, faces, letters):
     vt, fl = [], []
     for f in faces:
         p = v[f]
-        nz = np.cross(p[1] - p[0], p[2] - p[0])[2]
+        n = np.cross(p[1] - p[0], p[2] - p[0])
+        nz = n[2]
         uv = [(min(max(0.5 + x * K, 0.0), 1.0), min(max(0.5 + y * K, 0.0), 1.0)) for x, y, _ in p]
+        if abs(nz) < SIDE_COS * (np.linalg.norm(n) + 1e-12):
+            # not facing sideways: the side projection would smear along this face, so give it the one
+            # colour found at its centre (all three corners on the same texel)
+            part = region(p[:, 0].mean(), p[:, 1].mean()).item()
+            if part == "head":
+                part = "fur"
+            k = [s for s, _ in SWATCHES].index(part)
+            uv = [(8 / 255, 1 - (16 * k + 8) / 255)] * 3
         cu_f = sum(u for u, _ in uv) / 3 * 255
         cv_f = sum(1 - w for _, w in uv) / 3 * 255
         in_box = lu0 - 6 <= cu_f <= lu1 + 6 and lv0 - 6 <= cv_f <= lv1 + 6      # face centre near the letters

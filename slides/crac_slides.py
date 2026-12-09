@@ -1189,6 +1189,9 @@ class Show:
         c.wr("TABLE_BASE0", RAMA + 0x3E000)
         c.wr("TABLE_BASE1", RAMA + 0x3E200)
         c.wr("DIST", p["dist"])
+        # spin on, pad off: zooming moves the backdrop that clears the model box, so a zoomed model
+        # leaves copies behind (zoom out) or draws over the text (zoom in)
+        c.wr("GEOM_CTRL", 0x1)
         c.wr("OBJ_CTRL", (1 << 11) | (1 << 10) | (p["obj_count"] & 0x1F))
         c.wr("DISP_OPT", 2 if (m3d.get("smooth8") or m3d.get("soft_h")) else 0)
         c.wr("CTRL", 0x00FF0425)                  # run, scanout, clear Z only, geometry on
@@ -1468,6 +1471,7 @@ class Show:
         t = time.time()
         if self.st.get("scene"):
             self.c.upload_scene_v2(img)
+            self.c.wr("GEOM_CTRL", 0x3)          # full-screen demo: spin + pad (zoom is safe here)
         else:
             self.c.upload_image(img, spin_en=self.st.get("spin", True))
         if self.st.get("pal12"):
