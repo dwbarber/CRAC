@@ -315,9 +315,9 @@ notes = ""
 id = "gallery"
 section = "Gallery"
 presenter = "David"
-secs = 30
+secs = 25
 title = "Gallery: drawn by Æther"
-ramps = ["grey", "gold", "blue", "green"]
+ramps = ["grey", "gold", "blue", "brown"]   # goat texture: slots 0 + 3; Saturn: slots 0-2
 [slide.model3d]
 box = [0, 29, 320, 211]
 pdf_frame = 0
@@ -326,6 +326,96 @@ models = [
     { model = "teapot", color = "grey", size = 40, box = [200, 34, 114, 91], spin = [0, 1], rot = [12, 18] },
     { model = "saturn", size = 39, box = [200, 134, 114, 91], spin = [0, 2], rot = [8, 16] },
 ]
+
+[[slide]]
+id = "gallery_2"
+section = "Gallery"
+presenter = "David"
+secs = 25
+title = "Gallery: drawn by Æther"
+ramps = ["grey", "cream", "red", "blue"]   # names for the slots below (Gompei texture v2 palette)
+palette6 = [0, 21, 42, 63, 20, 41, 62, 63, 16, 32, 48, 53, 1, 6, 22, 27]
+[slide.model3d]
+box = [0, 29, 320, 211]
+pdf_frame = 0
+models = [
+    { model = "gompei", size = 74, box = [6, 34, 187, 193], spin = [0, 1], rot = [0, 0] },
+    { model = "torus_knot", color = "red", size = 40, box = [200, 34, 114, 91], spin = [1, 2], rot = [32, 0] },
+    { model = "starfighter", color = "blue", flat = true, size = 40, box = [200, 134, 114, 91], spin = [0, 2], rot = [32, 48] },
+]
+
+[[slide]]
+id = "gallery_goat"
+section = "Gallery"
+presenter = "David"
+secs = 10
+title = "Gallery: Goat (textured)"
+ramps = ["grey", "gold", "blue", "brown"]
+model3d = { model = "goat", box = [0, 29, 320, 211], rot = [-8, 63], spin = [0, 1], pdf_frame = 0 }
+
+[[slide]]
+id = "gallery_gompei"
+section = "Gallery"
+presenter = "David"
+secs = 10
+title = "Gallery: Gompei (textured)"
+palette6 = [0, 21, 42, 63, 20, 41, 62, 63, 16, 32, 48, 53, 1, 6, 22, 27]
+model3d = { model = "gompei", box = [0, 29, 320, 211], rot = [0, 0], spin = [0, 1], pdf_frame = 0 }
+
+[[slide]]
+id = "gallery_wpi_campus"
+section = "Gallery"
+presenter = "David"
+secs = 10
+title = "Gallery: WPI campus"
+ramps = ["grey", "red", "gold", "blue"]
+model3d = { model = "wpi_campus", box = [0, 29, 320, 211], color = "grey", rot = [-26, 0], spin = [0, 0], pdf_frame = 0 }
+
+[[slide]]
+id = "gallery_teapot"
+section = "Gallery"
+presenter = "David"
+secs = 10
+title = "Gallery: Teapot"
+ramps = ["grey", "red", "gold", "blue"]
+model3d = { model = "teapot", box = [0, 29, 320, 211], color = "gold", rot = [16, 0], spin = [0, 1], pdf_frame = 0 }
+
+[[slide]]
+id = "gallery_torus_knot"
+section = "Gallery"
+presenter = "David"
+secs = 10
+title = "Gallery: Torus knot"
+ramps = ["grey", "red", "gold", "blue"]
+model3d = { model = "torus_knot", box = [0, 29, 320, 211], color = "red", rot = [32, 0], spin = [1, 2], pdf_frame = 0 }
+
+[[slide]]
+id = "gallery_starfighter"
+section = "Gallery"
+presenter = "David"
+secs = 10
+title = "Gallery: Starfighter"
+ramps = ["grey", "red", "gold", "blue"]
+model3d = { model = "starfighter", box = [0, 29, 320, 211], color = "blue", flat = true, rot = [32, 48], spin = [1, 2], pdf_frame = 0 }
+
+[[slide]]
+id = "gallery_robot"
+section = "Gallery"
+presenter = "David"
+secs = 10
+title = "Gallery: Low-poly robot"
+ramps = ["grey", "red", "gold", "blue"]
+model3d = { model = "robot", box = [0, 29, 320, 211], color = "blue", flat = true, rot = [8, 0], spin = [0, 1], pdf_frame = 0 }
+
+[[slide]]
+id = "gallery_crate"
+section = "Gallery"
+presenter = "David"
+secs = 10
+title = "Gallery: Textured crate"
+ramps = ["grey", "red", "gold", "blue"]
+model3d = { model = "crate", box = [0, 29, 320, 211], rot = [24, 32], spin = [1, 2], pdf_frame = 0 }
+
 
 [[slide]]
 id = "questions"

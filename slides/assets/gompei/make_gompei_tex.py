@@ -4,16 +4,14 @@
 Input : the Thingiverse "WPI Gompei Logo" STL (thing 1611943, kylecorry31, CC BY).
 Output: gompei_tex.bin   32 KiB, 128 B per row, even u in the low nibble
         gompei_tex.png   palette preview of the texture (1x and 4x)
-        gompei.obj   positions + vt (vt = u/256, 1 - v/256)
+        gompei_lowpoly.obj   positions + vt (vt = u/256, 1 - v/256)
         gompei_mesh.json     per-triangle vertices with u8.8 UVs, palette, ramps
 
-Texel = ramp * 4 + level. TEX_4BPP_SHADE outputs ramp*4 + ((level + light) >> 1),
-so every contrast that must survive all light levels is 2 levels apart.
-Ramps follow the slides tool's default order (grey, red, gold, blue):
-  0 grey    white face (3), shadow band and chin (1)
-  1 crimson horns/ears (2), grooves/outline/seams (0), ring highlights none
-  2 gold    unused
-  3 blue    unused
+Texel = ramp * 4 + shade (shade 3 = brightest). Ramps (change RAMP_* to remap):
+  0 grey    white face, shadow band, chin tip
+  1 free    (cream ramp left in the palette, unused by this texture)
+  2 crimson horns, ears, outline, seams, chevron, "WPI", side walls
+  3 free    (left for the scene, e.g. background)
 Style: original flat two-colour graphic (not the WPI athletics logo).
 
 Mapping is planar, clamp-to-edge, no repeat:
@@ -28,14 +26,14 @@ from scipy import ndimage
 from PIL import Image
 
 N_OUTLINE = 33          # outline vertices; triangles = 4*N - 4 (128 at 33)
-RAMP_GREY, RAMP_RED = 0, 1   # matches the slides tool's default ramp order: grey, red, gold, blue
+RAMP_GREY, RAMP_FUR, RAMP_RED = 0, 1, 2
 SEED = 1611943
 # RGB222 (r,g,b each 0..3), 4 ramps x 4 shades, shade 0 darkest
 PALETTE = [
     (0, 0, 0), (1, 1, 1), (2, 2, 2), (3, 3, 3),      # ramp 0 grey
-    (1, 0, 0), (2, 0, 0), (3, 0, 0), (3, 1, 1),      # ramp 1 crimson
-    (1, 1, 0), (2, 1, 0), (3, 2, 0), (3, 3, 1),      # ramp 2 gold (unused here)
-    (0, 0, 1), (0, 0, 2), (0, 1, 3), (1, 2, 3),      # ramp 3 blue (unused here)
+    (1, 1, 0), (2, 2, 1), (3, 3, 2), (3, 3, 3),      # ramp 1 cream fur
+    (1, 0, 0), (2, 0, 0), (3, 0, 0), (3, 1, 1),      # ramp 2 crimson
+    (0, 0, 1), (0, 1, 2), (1, 1, 2), (1, 2, 3),      # ramp 3 free (dusk blue)
 ]
 
 
@@ -142,6 +140,16 @@ def inside(poly, W, H, to_tex):
     return Path(to_tex(poly)).contains_points(pts).reshape(H, W)
 
 
+def fur(mask, rng, reach):
+    """Shade 1..3: darker toward the silhouette, soft vertical streaks inside."""
+    H, W = mask.shape
+    d = ndimage.distance_transform_edt(mask)
+    streak = ndimage.gaussian_filter(rng.standard_normal((H, W)), sigma=(5.0, 1.2))
+    streak /= streak.std() + 1e-12
+    level = 1.55 + 1.9 * np.clip(d / reach, 0, 1) + 0.33 * streak
+    return np.clip(np.floor(level), 1, 3).astype(np.uint8)
+
+
 def paint(tex, reg, X, Y, cx, letters, outline):
     """Flat two-colour goat: crimson horns and ears, white face, dark crimson
     outline and seams, crimson chevron, grey chin tip, hard-edged shadow band.
@@ -159,13 +167,13 @@ def paint(tex, reg, X, Y, cx, letters, outline):
     chev = (t < 5.2) & (np.abs((Y + 24.6) - 0.95 * t) < 0.75)
     chin = Y < -29.4 + 0.45 * t
     body = np.where(red, R + 2, G + 3).astype(np.uint8)
-    body[ring] = R + 0                            # dark grooves: 2 levels below the horn
+    body[ring] = R + 3
     body[chev & ~red] = R + 2
-    body[chin & ~red] = G + 1
+    body[chin & ~red] = G + 2
     # hard shadow band just inside the outline on the white areas
     d = ndimage.distance_transform_edt(reg)
     white = (body == G + 3)
-    body[white & (d <= outline + 3)] = G + 1
+    body[white & (d <= outline + 3)] = G + 2
     # seams: 1-texel dark crimson line wherever red meets white
     redm = (body >> 2) == RAMP_RED
     edge = redm ^ np.roll(redm, 1, 0) | redm ^ np.roll(redm, 1, 1)
@@ -251,7 +259,7 @@ def main(stl, outdir='.'):
     img.save(f'{outdir}/gompei_tex.png')
     img.resize((1024, 1024), Image.NEAREST).save(f'{outdir}/gompei_tex_4x.png')
 
-    with open(f'{outdir}/gompei.obj', 'w') as f:
+    with open(f'{outdir}/gompei_lowpoly.obj', 'w') as f:
         f.write('# Low-poly WPI Gompei logo, from thing:1611943 by kylecorry31 (CC BY)\n')
         f.write('# units mm, +Z = front (WPI side); vt = (u/256, 1 - v/256)\n')
         k = 1
@@ -266,8 +274,7 @@ def main(stl, outdir='.'):
         'texture': {'file': 'gompei_tex.bin', 'size': [256, 256], 'bpp': 4,
                     'layout': 'row-major, 128 B per row, even u = low nibble',
                     'texel': 'ramp*4 + shade', 'addressing': 'clamp-to-edge'},
-        'ramps': {'grey': RAMP_GREY, 'crimson': RAMP_RED, 'gold': 2, 'blue': 3},
-        'shade_rule': 'TEX_4BPP_SHADE: ramp*4 + ((level + light) >> 1)',
+        'ramps': {'grey': RAMP_GREY, 'fur': RAMP_FUR, 'crimson': RAMP_RED, 'free': 3},
         'palette_rgb222': [(r << 4) | (g << 2) | b for r, g, b in PALETTE],
         'triangles': [{'part': part, 'v': [{'pos': p, 'uv_u8_8': uv} for p, uv in vs]}
                       for part, vs in tris],

@@ -16,27 +16,26 @@
  },
  "ramps": {
   "grey": 0,
-  "crimson": 1,
-  "gold": 2,
-  "blue": 3
+  "fur": 1,
+  "crimson": 2,
+  "free": 3
  },
- "shade_rule": "TEX_4BPP_SHADE: ramp*4 + ((level + light) >> 1)",
  "palette_rgb222": [
   0,
   21,
   42,
   63,
+  20,
+  41,
+  62,
+  63,
   16,
   32,
   48,
   53,
-  20,
-  36,
-  56,
-  61,
   1,
-  2,
-  7,
+  6,
+  22,
   27
  ],
  "triangles": [
