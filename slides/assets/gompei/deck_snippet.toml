@@ -1,0 +1,9 @@
+# Gompei on CRAC: merge ONE of these lines into an existing slide entry in slides/deck.toml.
+# Copy box / size / spin from an existing hybrid slide; the key names below come from
+# the slides handoff (model, tex, palette6, rot). Adjust paths to where you put the files.
+
+# Hybrid slide (text + live model): no palette6, so the slide text keeps the default ramps.
+model3d = { model = "assets/gompei/gompei.obj", tex = "assets/gompei/gompei_tex.bin", rot = [0, 0] }
+
+# Demo slide (full screen): exact palette (grey, crimson, gold, blue).
+# demo = { model = "assets/gompei/gompei.obj", tex = "assets/gompei/gompei_tex.bin", palette6 = [0, 21, 42, 63, 16, 32, 48, 53, 20, 36, 56, 61, 1, 2, 7, 27] }

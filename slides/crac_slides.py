@@ -539,6 +539,11 @@ def q88(x):
     return int(round(x * 256))
 
 
+def resolve_model(deck, options):
+    defaults = deck.get("models", {}).get(options.get("model"), {})
+    return {**options, **defaults} if defaults else options
+
+
 def load_parts(deck, m):
     """model3d / demo table -> [(mesh, ramp, flat, preserve_winding, tri_uvs or None)]."""
     import crac_models
@@ -614,6 +619,7 @@ def mesh_scene(deck, m, codes, names, box, backdrop):
     palette index 0 sits behind it and repaints exactly the box every frame, so the color clear can be
     off and the slide text around the box survives."""
     from cracmodel import geom, image, shader
+    m = resolve_model(deck, m)
     parts = normalize_parts(load_parts(deck, m))
     x0, y0, x1, y1 = box
     cx, cy, w, h = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0
@@ -700,13 +706,17 @@ def demo_image(deck, st: dict) -> bytes:
         if name == "flat_vs_gouraud":
             return flat_vs_gouraud_scene()
         raise ValueError(f"unknown scene {name!r} (stage_b | flat_vs_gouraud)")
+    registered = st.get("model") in deck.get("models", {})
+    st = resolve_model(deck, st)
     model = st.get("model", "torus")
     import crac_models
-    if st.get("tex") or str(model).startswith("text:") or model in crac_models.MODELS:
+    if st.get("tex") or str(model).startswith("text:") or model in crac_models.MODELS or (
+            registered and (str(model).endswith(".obj") or model == "octahedron")):
         names = st.get("ramps", DEFAULT_RAMPS)
         codes = [int(c) for c in st["palette6"]] if st.get("palette6") else \
             [(r << 4) | (g << 2) | b for n in names for r, g, b in RAMPS[n]]
-        return mesh_scene(deck, st, codes, names, (0, 0, W, H), backdrop=False)
+        mesh_options = {"color": names[-1], **st}
+        return mesh_scene(deck, mesh_options, codes, names, (0, 0, W, H), backdrop=False)
     if str(model).lower().endswith((".obj", ".stl", ".blend")):
         model = str(asset(deck, model))
     sh = shader.SHADERS[st.get("shader", "off")]
@@ -1436,7 +1446,11 @@ class Show:
         st = self.st
         if kind == "model":
             st.pop("scene", None); st.pop("pal12", None); st.pop("dither", None); st.pop("softh", None)
-            st["model"] = arg; self.upload_demo()
+            if arg in self.deck.get("models", {}):
+                self.st = {"model": arg, "spin": st.get("spin", True)}
+            else:
+                st["model"] = arg
+            self.upload_demo()
         elif kind == "smooth_suzanne":
             st.pop("scene", None)
             st.update({"model": "../assets/models/suzanne.obj", "shader": "off", "ramp": 16,

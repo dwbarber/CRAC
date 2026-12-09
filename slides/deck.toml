@@ -18,6 +18,48 @@ ovl_bpp = 2
 # font = "fonts/MyFont.ttf"        # optional; default finds DejaVu / Liberation / Arial
 # font_bold = "fonts/MyFont-Bold.ttf"
 
+# Models selectable with model:NAME.
+[models]
+a320neo = { model = "assets/a320neo/a320neo.obj", color = "grey" }
+goat = { model = "assets/goat/goat.obj", color = "gold" }
+wpi_campus = { model = "assets/wpi_campus/wpi_campus.obj", color = "grey" }
+croc_source = { model = "assets/croc/croc_source.obj", color = "green", ramps = ["grey", "red", "gold", "green"] }
+gompei = { model = "assets/gompei/gompei.obj", tex = "assets/gompei/gompei_tex.bin", palette6 = [0, 21, 42, 63, 16, 32, 48, 53, 20, 36, 56, 61, 1, 2, 7, 27] }
+croc_textured = { model = "assets/croc/croc_lowpoly.obj", tex = "assets/croc/croc_tex.bin", ramps = ["grey", "red", "gold", "green"] }
+aether = { model = "assets/aether/aether_lowpoly.obj", tex = "assets/aether/aether_tex.bin", palette6 = [0, 21, 42, 63, 17, 18, 39, 59, 5, 10, 31, 47, 1, 6, 22, 27] }
+teapot = { model = "showcase/teapot.obj" }
+torus_knot = { model = "showcase/torus_knot.obj" }
+dungeon = { model = "showcase/dungeon.obj" }
+robot = { model = "showcase/robot.obj" }
+starfighter = { model = "showcase/starfighter.obj" }
+crate = { model = "showcase/crate.obj", tex = "showcase/crate.png" }
+suzanne = { model = "../assets/models/suzanne.obj" }
+mario_body = { model = "../assets/models/mario_body.obj" }
+mario_decals = { model = "../assets/models/mario_decals.obj", tex = "../assets/models/mario_tex.png" }
+donut = { model = "../assets/models/donut.obj" }
+chip = { model = "chip" }
+psram = { model = "psram" }
+die = { model = "die" }
+croc = { model = "croc" }
+torus = { model = "torus" }
+octahedron = { model = "octahedron" }
+rings_obj = { model = "../assets/models/rings.obj" }
+rings = { model = "rings" }
+icosphere_obj = { model = "../assets/models/icosphere.obj" }
+icosphere = { model = "icosphere" }
+helix_obj = { model = "../assets/models/helix.obj" }
+helix = { model = "helix" }
+combo_obj = { model = "../assets/models/combo.obj" }
+combo = { model = "combo" }
+saturn_obj = { model = "../assets/models/saturn.obj" }
+saturn = { model = "saturn" }
+city_obj = { model = "../assets/models/city.obj" }
+city = { model = "city" }
+pyramid_obj = { model = "../assets/models/pyramid.obj" }
+pyramid = { model = "pyramid" }
+cube_obj = { model = "../assets/models/cube.obj" }
+cube = { model = "cube" }
+
 # ------------------------------------------------------------------ 1
 [[slide]]
 id = "title"
