@@ -356,6 +356,7 @@ def live_demo_ops(deck, i, rec):
     rec.ops = quiesce_ops()
     rec.blank()
     sh.st = dict(s["demo"])
+    sh.opts = {"dither2x2": sh.st.get("dither2x2", False)}
     with stage_c_tumble(deck):
         sh.upload_demo()
     if sh.st.get("scene") == "stage_c" and not deck.get("standalone", {}).get("stage_c_scroll", False):

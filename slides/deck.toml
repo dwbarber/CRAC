@@ -18,6 +18,9 @@ ovl_bpp = 2
 # font = "fonts/MyFont.ttf"        # optional; default finds DejaVu / Liberation / Arial
 # font_bold = "fonts/MyFont-Bold.ttf"
 
+[standalone]
+stills = ["title", "objectives", "geometry", "raster", "demo_shading", "demo_stage_c", "memory", "verification", "related", "gallery", "questions"]
+
 # Models selectable with model:NAME.
 [models]
 a320neo = { model = "assets/a320neo/a320neo.obj", color = "grey" }
