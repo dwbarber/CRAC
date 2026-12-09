@@ -300,9 +300,9 @@ presenter = "David"
 secs = 60
 title = "Related work"
 layout = "stack"
-bullets = ["Tiny GPU (Matt Pongason)", "Tiny GPU (Adam Maj)", "Vortex GPU", "raster-gpu", "QSPI Controller (Thank you hubert)", "TIny Tapeout PMOD Guide"]
+bullets = ["Tiny GPU (Matt Pongason)", "Tiny GPU (Adam Maj)", "Vortex GPU", "raster-gpu", "QSPI Controller (Thank you hubert)", "Tiny Tapeout PMOD Guide"]
 ramps = ["grey", "red", "gold", "green"]   # the croc texture uses these ramp slots
-model3d = { model = "assets/croc/croc_lowpoly.obj", tex = "assets/croc/croc_tex.bin", color = "green", size = 54, box = [120, 134, 200, 93], spin = [0, 2], rot = [-16, 0] }
+model3d = { model = "assets/croc/croc_lowpoly.obj", tex = "assets/croc/croc_tex.bin", color = "green", size = 53, box = [0, 132, 320, 108], spin = [0, 2], rot = [-16, 0], pdf_frame = 0 }
 notes = ""
 
 # ------------------------------------------------------------------ 15
