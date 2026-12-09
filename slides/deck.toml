@@ -81,9 +81,9 @@ presenter = "David"
 secs = 50
 title = "Live: geometry + pixel shaders"
 bullets = ["Rotation, lighting and culling in hardware", "32-byte programmable pixel shader"]
-demo = { model = "icosphere", shader = "off" }
-keys = { "1" = "model:torus", "2" = "model:combo", "3" = "model:saturn", "4" = "model:city", "5" = "smooth_suzanne", "s" = "shader:next", "x" = "spin" }
-notes = "Press 5 for 16-shade smooth Suzanne, s to cycle fog / wave / pattern / zbands. Don't spend more than 50 s here."
+demo = { model = "saturn", shader = "off" }   # ring passes in front of / behind the planet: shows depth + Z-buffer
+keys = { "1" = "model:torus", "2" = "model:combo", "3" = "model:icosphere", "4" = "model:city", "5" = "smooth_suzanne", "s" = "shader:next", "x" = "spin" }
+notes = "Opens on Saturn: watch the ring go in front of and behind the planet and the moon get hidden, that is the Z-buffer. 1 = torus, 2 = torus + cube (combo), 3 = icosphere (lighting only), 4 = city, 5 = 16-shade smooth Suzanne, s = cycle fog / wave / pattern / zbands, x = stop/start spin. Don't spend more than 50 s here."
 
 # ------------------------------------------------------------------ 6
 
