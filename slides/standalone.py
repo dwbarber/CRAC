@@ -265,20 +265,22 @@ def run_script(c, words, pc, log=None):
 
 def connect(port):
     import crac_uart
-    return crac_uart.Crac(port), crac_uart
+    c = crac_uart.Crac(port)
+    try:
+        c.s.set_low_latency_mode(True)              # FTDI latency 16 ms -> 1 ms per CSR read
+    except Exception:                               # noqa: BLE001 (not every platform/driver supports it)
+        pass
+    return c, crac_uart
 
 
 def read_rows(c, addr, nrows):
-    """Read the 160 used bytes of each 256 B row (pipelined CSR reads through PORT3)."""
+    """Read the 160 used bytes of each 256 B row through PORT3, one CSR read at a time
+    (the UART bridge drops command bytes that arrive while it is answering a read)."""
     out = bytearray()
     for y in range(nrows):
         c.wr("PORT3_ADDR", addr + y * 256)
-        cmd = (b"R" + struct.pack("<H", R["PORT3_WDATA"] + 4)) * 40     # PORT3_RDATA = 0x88
-        c.s.write(cmd)
-        data = c.s.read(160)
-        if len(data) != 160:
-            raise IOError(f"readback timeout at {addr + y * 256:#x}")
-        out += data
+        for _ in range(40):
+            out += struct.pack("<I", c.rd("PORT3_RDATA"))
     return bytes(out)
 
 
@@ -368,8 +370,8 @@ def cmd_flash(deck, args):
     c, cu = connect(args.port)
     stop_scanout_from_flash(c)
     jedec = c.rd("ID_FLASH") & 0xFFFFFF
-    if jedec != 0xEF4018:
-        raise SystemExit(f"unexpected flash JEDEC {jedec:06x} (want ef4018); not writing")
+    if jedec not in (0xEF4018, 0xEF7018):                  # W25Q128JV-IQ / -IM
+        raise SystemExit(f"unexpected flash JEDEC {jedec:06x} (want ef4018 / ef7018); not writing")
     t0 = time.time()
     for k in range(len(img) // SLOT):
         addr = FLASH_BASE + k * SLOT
