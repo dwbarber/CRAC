@@ -43,11 +43,17 @@ Don't show `assets/models/mario_*` anywhere in the talk or the PDF (ripped game 
 
 ## Standalone (Basys 3 buttons, no PC)
 
+Slides with a 3D model (`model3d`) or a `demo` run live on the board: the slide text and the scene come from
+the Pmod flash, and the model spins exactly as with the UART presenter. Everything else is a still picture.
+Mark a model slide `board = "still"` to show it as a picture instead (or use the editor's
+"On the board" setting). Stage C UV scroll is off by default on the board (`[standalone] stage_c_scroll = true`).
+
 ```
-python slides/standalone.py build                 # stills + flash image + build/slides/slide_rom.mem
-SLIDES=1 make bit TOP=top_gpu STAGE=3 && make prog TOP=top_gpu
-python slides/standalone.py scan-test -p PORT      # read-only: scanout straight from flash, underruns
-python slides/standalone.py flash -p PORT          # writes only flash 0x800000.. (boot image untouched)
+python slides/crac_editor.py                       # edit; "Build for board", then "Write to board"
+python slides/standalone.py build                  # same as "Build for board"
+python slides/standalone.py flash -p PORT          # same as "Write to board" (boot image untouched)
 ```
-btnR = next, btnL = previous, btnC = reset (back to slide 1). Slide 5 is live (the flash boot model);
-pick live slides with `[standalone] live = ["id", ...]` in the deck.
+After writing, press btnC: the board reloads the slide scripts from flash, so editing slides never needs a new
+bitstream. The bitstream itself (only when the RTL changes): `SLIDES=1 make bit TOP=top_gpu STAGE=3`.
+
+btnR = next, btnL = previous, btnC = back to slide 1.

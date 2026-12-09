@@ -95,7 +95,7 @@ async def test_slide_seq(dut):
     dut.boot_done.value = 1
     await b.wait_shown(0)
     ref = FakeCsr()
-    want = reference(rom, 0, ref)
+    want = [(sa.R["PORT3_ADDR"], sa.ROM_FLASH)] + reference(rom, 0, ref)   # ROM probe: no "SLID" -> built-in
     assert b.csr.log == want, f"slide 0 writes differ:\n rtl={b.csr.log[:12]}\n ref={want[:12]}"
     assert b.csr.regs[sa.R["FB0_BASE"]] == sa.FLASH_BASE and b.csr.regs[sa.R["FB1_BASE"]] == sa.FLASH_BASE
     assert b.csr.regs[sa.R["CTRL"]] == sa.CTRL_STOP
@@ -127,10 +127,23 @@ async def test_slide_seq(dut):
     dt = (cocotb.utils.get_sim_time("ns") - t0) / 20
     assert b.csr.log == [(MARK, 7), (MARK, 9)], b.csr.log
     assert dt >= 4096 + 300, f"timeout + delay took only {dt} cycles"
+    # 4b) next -> COPY slide: two destinations then one, word for word as the reference, then the flush
+    b.csr.log.clear()
+    pre = FakeCsr(); pre.regs = dict(b.csr.regs); pre.mem = dict(b.csr.mem); pre.vs = b.csr.vs
+    await b.press(dut.next_p)
+    await b.wait_shown(4)
+    want = reference(rom, 4, pre)
+    assert b.csr.log == want, f"COPY writes differ:\n rtl={b.csr.log[:14]}\n ref={want[:14]}"
+    for k in range(10):
+        assert b.csr.mem[0x120_0000 + 4 * k] == 0x1000_0000 + k == b.csr.mem[0x121_0000 + 4 * k]
+    for k in range(3):
+        assert b.csr.mem[0x104_0000 + 4 * k] == 0x1000_0000 + 16 + k
+    assert b.csr.regs[MARK] == 0xC
+    # next at the last slide clamps
     b.csr.log.clear()
     await b.press(dut.next_p)
     await ClockCycles(dut.clk, 200)
-    assert int(dut.cur.value) == 3 and dut.busy.value == 0 and not b.csr.log, "next past the end must clamp"
+    assert int(dut.cur.value) == 4 and dut.busy.value == 0 and not b.csr.log, "next past the end must clamp"
 
     # 5) five fast 'prev' presses coalesce: clamps at slide 0, which is shown last
     for _ in range(5):
@@ -140,3 +153,30 @@ async def test_slide_seq(dut):
     assert int(dut.cur.value) == 0 and dut.busy.value == 0
     assert b.csr.log[-1] == (MARK, 1)
     dut._log.info("buttons, RESET, timeout, delay, clamp and coalescing OK")
+
+
+@cocotb.test()
+async def test_rom_from_flash(dut):
+    """With a "SLID" image at ROM_FLASH the sequencer runs the flash scripts, not the built-in ROM."""
+    img = json.loads(open(os.environ["SLIDE_ROM_JSON"].replace("rom.json", "rom_flash.json")).read())
+    b = Bench(dut)
+    for k, w in enumerate(img):
+        b.csr.mem[sa.ROM_FLASH + 4 * k] = w
+    cocotb.start_soon(Clock(dut.clk, 20, "ns").start())
+    for s in (dut.next_p, dut.prev_p, dut.gnt, dut.rvalid):
+        s.value = 0
+    dut.mem_ready.value = 1
+    dut.boot_done.value = 1
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 5)
+    dut.rst_n.value = 1
+    cocotb.start_soon(b.slave())
+    await b.wait_shown(0)
+    assert b.csr.regs.get(MARK) == 0x55, b.csr.log[-4:]
+    await b.press(dut.next_p)
+    await b.wait_shown(1)
+    assert b.csr.regs.get(MARK) == 0x66
+    await b.press(dut.next_p)
+    await ClockCycles(dut.clk, 200)
+    assert int(dut.cur.value) == 1, "flash ROM has 2 slides: next must clamp at 1"
+    dut._log.info("ROM reloaded from flash")

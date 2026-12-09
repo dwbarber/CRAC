@@ -10,9 +10,11 @@ def scripts():
     delay = [(sa.OP_DELAY << 28) | 300] + sa.wr(MARK, 0x9)
     return [
         sa.static_ops(sa.FLASH_BASE, regs)[:-1] + sa.wr(MARK, 0x1) + [0],      # 0: still slide
-        sa.live_ops()[:-1] + sa.wr(MARK, 0x2) + [0],                          # 1: live (RESET)
+        [sa.OP_RESET << 28] + sa.wr(MARK, 0x2) + [0],                        # 1: live (RESET)
         sa.static_ops(sa.FLASH_BASE + sa.SLOT, regs, 0x3010)[:-1] + sa.wr(MARK, 0x3) + [0],  # 2: still + scan cfg
         timeout + delay + [0],                                                # 3: timeout + delay
+        sa.copy(sa.FLASH_BASE, 0x120_0000, 40, 0x121_0000) + sa.copy(sa.FLASH_BASE + 64, 0x104_0000, 12)
+        + sa.wr(MARK, 0xC) + [0],                                             # 4: COPY (two dsts, one dst)
     ]
 
 
@@ -25,6 +27,8 @@ class FakeCsr:
         self.raster_left = 0
         self.vs = 0
         self.log = []
+        self.mem = {sa.FLASH_BASE + 4 * k: 0x1000_0000 + k for k in range(32)}
+        self.p3 = 0
 
     def wr(self, a, v):
         a = sa.R.get(a, a) if isinstance(a, str) else a
@@ -35,6 +39,11 @@ class FakeCsr:
                 self.geom_left = 3
             if v == sa.CTRL_STOP and (old & 1):
                 self.raster_left = 2
+        if a == sa.R["PORT3_ADDR"]:
+            self.p3 = v & 0x1FF_FFFF
+        elif a == sa.R["PORT3_WDATA"]:
+            self.mem[self.p3] = v & 0xFFFF_FFFF
+            self.p3 += 4
         self.regs[a] = v & 0xFFFF_FFFF
 
     def rd(self, a):
@@ -43,6 +52,10 @@ class FakeCsr:
             v = (0x100 if self.geom_left else 0) | (0x2 if self.raster_left else 0)
             self.geom_left = max(0, self.geom_left - 1)
             self.raster_left = max(0, self.raster_left - 1)
+            return v
+        if a == sa.R["PORT3_RDATA"]:
+            v = self.mem.get(self.p3, 0)
+            self.p3 += 4
             return v
         if a == sa.R["VSYNC_COUNT"]:
             self.vs += 1
@@ -53,3 +66,4 @@ class FakeCsr:
         """What a core reset + flash boot leaves behind (geometry on again)."""
         self.regs = {sa.R["CTRL"]: 0x00FF_0425, 0x3F4: 1}
         self.geom_left = self.raster_left = 0
+        self.p3 = 0

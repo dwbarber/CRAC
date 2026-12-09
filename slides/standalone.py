@@ -47,15 +47,16 @@ ROM_FILE = REPO / "build" / "slides" / "slide_rom.mem"
 END_REC = RAMA + 0x80000        # 16 B OP_END_FRAME record the feeder sees while draining
 
 # CSR map (cracmodel.csr names)
-R = {"CTRL": 0x008, "STATUS": 0x00C, "VSYNC_COUNT": 0x01C, "UNDERRUN_COUNT": 0x020, "SCANOUT_CFG": 0x04C,
+R = {"CTRL": 0x008, "STATUS": 0x00C, "FRAME_COUNT": 0x018, "VSYNC_COUNT": 0x01C, "UNDERRUN_COUNT": 0x020, "SCANOUT_CFG": 0x04C,
      "FB0_BASE": 0x060, "FB1_BASE": 0x064, "FEED_BASE": 0x06C, "FEED_CFG": 0x070, "PORT3_ADDR": 0x080,
-     "PORT3_WDATA": 0x084, "PORT3_CTRL": 0x08C, "RASTER_PUSH": 0x0A0, "PALETTE0": 0x0C0,
+     "PORT3_WDATA": 0x084, "PORT3_RDATA": 0x088, "PORT3_CTRL": 0x08C, "RASTER_PUSH": 0x0A0, "PALETTE0": 0x0C0,
      "RASTER_OPT": 0x164, "DISP_OPT": 0x168, "SCREENDOOR": 0x16C, "PALETTE_LO0": 0x180,
      "PERF_CTRL": 0x1C0, "ANIM_CTRL": 0x1E8, "OBJ_CTRL": 0x260, "MIP_CTRL": 0x3A0}
 CTRL_STOP, CTRL_FLUSH = 0x00FF_0034, 0x00FF_0036
 GEOM_EN, ST_RASTER_BUSY, ST_GEOM_BUSY = 1 << 10, 1 << 1, 1 << 8
 
-OP_END, OP_WR, OP_RMW, OP_WAITCLR, OP_SKIPCLR, OP_WAITCHG, OP_RESET, OP_DELAY = range(8)
+OP_END, OP_WR, OP_RMW, OP_WAITCLR, OP_SKIPCLR, OP_WAITCHG, OP_RESET, OP_DELAY, OP_COPY = range(9)
+NO_DST = 0xFFFF_FFFF
 CLK_HZ = 50_000_000
 
 
@@ -83,6 +84,18 @@ def skipclr(a, mask, block):
 
 def waitchg(a, secs):
     return [(OP_WAITCHG << 28) | (_tmo(secs) << 12) | R[a]]
+
+
+def copy(src, dst0, nbytes, dst1=NO_DST):
+    """COPY op(s): nbytes (multiple of 4) word by word through PORT3, flash/PSRAM -> one or two PSRAM dsts."""
+    ops, off, words = [], 0, (nbytes + 3) // 4
+    while words:
+        n = min(words, 0xFFFF)
+        ops += [(OP_COPY << 28) | (n << 12), src + off, dst0 + off,
+                NO_DST if dst1 == NO_DST else dst1 + off]
+        off += 4 * n
+        words -= n
+    return ops
 
 
 def quiesce_ops():
@@ -114,8 +127,9 @@ def static_ops(addr, regs, scan_cfg=None):
     return ops + wr("FB0_BASE", addr) + wr("FB1_BASE", addr) + [OP_END << 28]
 
 
-def live_ops():
-    return [OP_RESET << 28, OP_END << 28]
+def rom_image(words):
+    """Flash copy of the script ROM that slide_seq loads at power-up."""
+    return struct.pack(f"<{2 + len(words)}I", ROM_MAGIC, len(words), *words)
 
 
 def build_rom(scripts, aw=ROM_AW):
@@ -178,54 +192,207 @@ def unpack_slot(data):
     return idx
 
 
-def live_ids(deck):
-    return list(deck.get("standalone", {}).get("live", ["demo_geometry"]))
+def still_ids(deck):
+    """Slides forced to a still image ([standalone] stills = [...]); every other model/demo slide is live."""
+    return set(deck.get("standalone", {}).get("stills", []))
 
 
 def out_dir(deck):
     return deck["_dir"] / "out" / "standalone"
 
 
+class Recorder:
+    """Stands in for crac_slides' UART board: records what the presenter's own upload code does after
+    quiesce() and turns it into slide_seq ops. write_mem data goes to the flash blob region (COPY ops);
+    STATUS polls become WAITCLR; while blanked (demo set-up) palette writes are held back, as the presenter does."""
+
+    def __init__(self, blobs, blob_base):
+        import crac_uart
+        self.cu, self.REGS = crac_uart, crac_uart.REGS
+        self.ops, self.blobs, self.blob_base = [], blobs, blob_base
+        self.parked, self.blanked, self.pal = False, False, {}
+        self.pal_addrs = {self.REGS["PALETTE0"] + 4 * k for k in range(16)} | \
+                         {self.REGS["PALETTE_LO0"] + 4 * k for k in range(16)}
+
+    def _a(self, a):
+        return self.REGS[a] if isinstance(a, str) else a
+
+    def wr(self, a, v):
+        a = self._a(a)
+        if a in self.pal_addrs:
+            self.pal[a] = v
+            if self.blanked:
+                return
+        self.ops += wr(a, v)
+
+    def rd(self, a):
+        a = self._a(a)
+        if a == R["STATUS"]:                       # every STATUS read in the upload paths is an idle poll
+            self.ops += waitclr("STATUS", ST_GEOM_BUSY | ST_RASTER_BUSY, 3.0)
+            return 0
+        return {R["CTRL"]: CTRL_STOP, R["OBJ_CTRL"]: 1}.get(a, 0)   # state quiesce() leaves behind
+
+    def write_mem(self, addr, data):
+        data = bytes(data) + b"\0" * (-len(data) % 4)
+        if len(data) <= 64:
+            self.ops += wr("PORT3_ADDR", addr)
+            for k in range(0, len(data), 4):
+                self.ops += wr("PORT3_WDATA", int.from_bytes(data[k:k + 4], "little"))
+            self.ops += wr("PORT3_CTRL", 1)
+            return
+        self.ops += copy(self.blob(data), addr, len(data))
+
+    def blob(self, data):
+        """Flash address of data in the blob region (deduplicated)."""
+        data = bytes(data)
+        for off, d in self.blobs:
+            if d == data:
+                return self.blob_base + off
+        off = sum(len(d) for _, d in self.blobs[-1:]) + (self.blobs[-1][0] if self.blobs else 0)
+        off = (off + 255) & ~255
+        self.blobs.append((off, data))
+        return self.blob_base + off
+
+    def burst(self, pairs):
+        for a, v in pairs:
+            self.wr(a, v)
+
+    def run(self, gen):
+        try:
+            op = next(gen)
+            while True:
+                op = gen.send(self.wr(op[1], op[2]) if op[0] == "wr" else self.rd(op[1]))
+        except StopIteration as e:
+            return e.value
+
+    def blank(self):
+        self.blanked = True
+        for a in sorted(self.pal_addrs):
+            self.ops += wr(a, 0)
+
+    def reveal(self, wait=True):
+        if wait:                                    # one new frame + two vsyncs, then the real palette
+            self.ops += waitchg("FRAME_COUNT", 3.0) + waitchg("VSYNC_COUNT", 0.1) + waitchg("VSYNC_COUNT", 0.1)
+        self.blanked = False
+        for a in sorted(self.pal):
+            self.ops += wr(a, self.pal[a])
+
+    def palette_hi(self):
+        return [self.pal.get(self.REGS["PALETTE0"] + 4 * k, 0) for k in range(16)]
+
+    # crac_uart.Crac methods the presenter calls, run unchanged on this recorder
+    def __getattr__(self, name):
+        f = getattr(self.cu.Crac, name)
+        return f.__get__(self, type(self))
+
+
+def presenter(deck, rec):
+    """A crac_slides.Show that talks to the recorder (no serial port, quiesce done by our own ops)."""
+    sh = cs.Show.__new__(cs.Show)
+    sh.deck, sh.slides = deck, deck["slide"]
+    sh.args = argparse.Namespace(rgb444=True, dry_run=False, no_preload=True)
+    sh.bits, sh.fonts = 4, cs.find_fonts(deck)
+    sh.c, sh.cu = rec, rec.cu
+    sh.mode, sh.cur, sh.black, sh.t0 = "static", 0, False, None
+    sh.static, sh.scenes, sh.hybrid_on = {}, {}, False
+    sh.st, sh.opts, sh.msg = {}, {}, ""
+    sh.stage_state = {"ovl_cfg": None, "ovl_on": False, "rt_az": 0, "mandel_zoom": 0, "mandel_pal": 0}
+    sh.quiesce = lambda: None
+    return sh
+
+
+HYB0, HYB1 = RAMA + 0x200000, RAMA + 0x210000     # PSRAM copies of a live slide's text (above the frozen map)
+
+
+def live_hybrid_ops(deck, fonts, i, slot_addr, rec):
+    """Text from flash into both PSRAM buffers, then crac_slides.Show.show_hybrid's own set-up."""
+    idx, img, regs, _, _ = cs._hybrid_data(deck, fonts, i)
+    sh = presenter(deck, rec)
+    sh.static[i] = (HYB0, regs, HYB1)
+    sh.scenes[i] = img
+    rec.ops = quiesce_ops() + copy(slot_addr, HYB0, SLOT_USED, HYB1)
+    sh.show_hybrid(i)
+    return rec.ops + [OP_END << 28], idx, regs
+
+
+def live_demo_ops(deck, i, rec):
+    """crac_slides' demo path: blank, upload the scene (Show.upload_demo), reveal after a fresh frame."""
+    s = deck["slide"][i]
+    sh = presenter(deck, rec)
+    rec.ops = quiesce_ops()
+    rec.blank()
+    sh.st = dict(s["demo"])
+    sh.upload_demo()
+    if sh.st.get("scene") == "stage_c" and not deck.get("standalone", {}).get("stage_c_scroll", False):
+        rec.wr("ANIM_CTRL", 0)          # UV scroll off: the board showed a texture band with it on (spin stays)
+    rec.reveal()
+    return rec.ops + [OP_END << 28]
+
+
+SLOT_USED = 239 * 256 + 160                       # bytes of a slot holding pixels (last row's tail unused)
+BLOB_BASE = FLASH_BASE + 0x40_0000                 # scene tables / meshes / textures for live slides
+ROM_FLASH = BLOB_BASE - SLOT                       # slide_seq reloads its scripts from here at power-up
+ROM_MAGIC = 0x534C_4944                           # "SLID"
+
+
 def cmd_build(deck, args):
     fonts = cs.find_fonts(deck)
     od = out_dir(deck)
     (od / "png").mkdir(parents=True, exist_ok=True)
-    live = live_ids(deck)
-    unknown = [x for x in live if x not in [s["id"] for s in deck["slide"]]]
+    stills = still_ids(deck)
+    unknown = stills - {s["id"] for s in deck["slide"]}
     if unknown:
-        raise SystemExit(f"[standalone] live lists unknown slide ids: {unknown}")
-    image, scripts, manifest = bytearray(), [], []
+        raise SystemExit(f"[standalone] stills lists unknown slide ids: {sorted(unknown)}")
+    image, scripts, manifest, blobs = bytearray(), [], [], []
+    rec_blobs = blobs
     for i, s in enumerate(deck["slide"]):
-        if s["id"] in live:
-            scripts.append(live_ops())
-            manifest.append({"n": i + 1, "id": s["id"], "kind": "live"})
-            print(f"  {i + 1:2d} {s['id']:20s} live (boot model)")
+        live = ((s.get("hybrid") or s["kind"] == "demo") and s["id"] not in stills and s.get("board") != "still"
+                and not args.all_stills)
+        if live and s["kind"] == "demo":
+            ops = live_demo_ops(deck, i, Recorder(rec_blobs, BLOB_BASE))
+            scripts.append(ops)
+            manifest.append({"n": i + 1, "id": s["id"], "kind": "live-demo"})
+            print(f"  {i + 1:2d} {s['id']:20s} live demo ({s['demo']})")
             continue
-        idx, pal = bg_last(*slide_frame(deck, fonts, i))
         slot = len(image) // SLOT
         addr = FLASH_BASE + slot * SLOT
-        if addr + SLOT > FLASH_END:
-            raise SystemExit("slides do not fit in the flash")
+        if addr + SLOT > ROM_FLASH:
+            raise SystemExit("slides do not fit below the script ROM block")
+        if live:                                   # text slide with a live model: palette fixed by the scene
+            ops, idx, regs = live_hybrid_ops(deck, fonts, i, addr, Recorder(rec_blobs, BLOB_BASE))
+            pal = [((((hi >> 4) & 3) << 2 | (lo >> 4) & 3) * 17, (((hi >> 2) & 3) << 2 | (lo >> 2) & 3) * 17,
+                    ((hi & 3) << 2 | lo & 3) * 17) for hi, lo in regs]
+            kind = "live-text"
+        else:
+            idx, pal = bg_last(*slide_frame(deck, fonts, i))
+            regs = cs.pal_codes(pal, 4)
+            ops = static_ops(addr, regs, args.scan_cfg)
+            kind = "still"
         image += pack_slot(idx)
-        regs = cs.pal_codes(pal, 4)
-        scripts.append(static_ops(addr, regs, args.scan_cfg))
+        scripts.append(ops)
         prog = sum(1 for k in range(0, SLOT, 4) if image[slot * SLOT + k: slot * SLOT + k + 4] != b"\xff" * 4)
-        manifest.append({"n": i + 1, "id": s["id"], "kind": "still", "addr": addr, "regs": regs,
-                         "program_words": prog})
+        manifest.append({"n": i + 1, "id": s["id"], "kind": kind, "addr": addr, "regs": regs, "program_words": prog})
         rgb = np.array(pal, np.uint8)[idx]
         rgb = ((rgb >> 4) * 17).astype(np.uint8)       # what RGB444 shows
         Image.fromarray(rgb).resize((640, 480), Image.NEAREST).save(od / "png" / f"{i + 1:02d}_{s['id']}.png")
-        print(f"  {i + 1:2d} {s['id']:20s} still @ flash {addr:#08x}  ({prog * 4} B to program)")
+        print(f"  {i + 1:2d} {s['id']:20s} {kind:9s} @ flash {addr:#08x}  ({prog * 4} B to program)")
+    blob = bytearray()
+    for off, d in blobs:
+        blob += b"\xff" * (off - len(blob)) + d
+    if BLOB_BASE + len(blob) > FLASH_END:
+        raise SystemExit("scene blobs do not fit in the flash")
     rom = build_rom(scripts)
-    used = 1 + len(scripts) + sum(len(s) for s in scripts)
+    used = 1 + len(scripts) + sum(len(x) for x in scripts)
     (od / "slides_flash.bin").write_bytes(bytes(image))
+    (od / "blobs_flash.bin").write_bytes(bytes(blob))
+    (od / "rom_flash.bin").write_bytes(rom_image(rom[:used]))
     ROM_FILE.parent.mkdir(parents=True, exist_ok=True)
     ROM_FILE.write_text("".join(f"{w:08x}\n" for w in rom))
     (od / "slide_rom.mem").write_text(ROM_FILE.read_text())
-    (od / "manifest.json").write_text(json.dumps({"flash_base": FLASH_BASE, "slot": SLOT, "slides": manifest},
-                                                 indent=1))
-    print(f"\n{len(scripts)} slides, {len(image) // SLOT} stills = {len(image)} B flash image "
-          f"@ {FLASH_BASE:#x}..{FLASH_BASE + len(image):#x}\nROM {used}/{1 << ROM_AW} words -> {ROM_FILE}\n"
+    (od / "manifest.json").write_text(json.dumps({"flash_base": FLASH_BASE, "slot": SLOT, "blob_base": BLOB_BASE,
+                                                 "blob_bytes": len(blob), "slides": manifest}, indent=1))
+    print(f"\n{len(scripts)} slides: {len(image) // SLOT} images = {len(image)} B @ {FLASH_BASE:#x}, "
+          f"scene data {len(blob)} B @ {BLOB_BASE:#x}\nROM {used}/{1 << ROM_AW} words -> {ROM_FILE}\n"
           f"previews: {od / 'png'}")
 
 
@@ -255,6 +422,14 @@ def run_script(c, words, pc, log=None):
             mask = words[pc]; pc += 1
             if (c.rd(a) & mask) == 0:
                 pc += (w >> 20) & 0xFF
+        elif op == OP_COPY:
+            src, d0, d1 = words[pc], words[pc + 1], words[pc + 2]; pc += 3
+            for k in range((w >> 12) & 0xFFFF):
+                c.wr("PORT3_ADDR", src + 4 * k); v = c.rd("PORT3_RDATA")
+                c.wr("PORT3_ADDR", d0 + 4 * k); c.wr("PORT3_WDATA", v)
+                if d1 != NO_DST:
+                    c.wr("PORT3_ADDR", d1 + 4 * k); c.wr("PORT3_WDATA", v)
+            c.wr("PORT3_CTRL", 1)
         elif op == OP_RESET:
             raise RuntimeError("RESET op needs the slide_seq bitstream (press btnC for the same effect)")
         elif op == OP_DELAY:
@@ -329,10 +504,20 @@ def program_blind(c, cu, addr, data):
 
 
 def load_built(deck):
+    """64 KiB flash blocks to write: (addr, 64 KiB data, bytes to verify, 'slot' | 'blob')."""
     od = out_dir(deck)
     img = (od / "slides_flash.bin").read_bytes()
+    blob = (od / "blobs_flash.bin").read_bytes() if (od / "blobs_flash.bin").is_file() else b""
     man = json.loads((od / "manifest.json").read_text())
-    return img, man
+    blocks = [(FLASH_BASE + k, img[k:k + SLOT], SLOT, "slot") for k in range(0, len(img), SLOT)]
+    rom = od / "rom_flash.bin"
+    if rom.is_file():
+        d = rom.read_bytes()
+        blocks.append((ROM_FLASH, d.ljust(SLOT, b"\xff"), len(d), "rom"))
+    for k in range(0, len(blob), SLOT):
+        d = blob[k:k + SLOT]
+        blocks.append((BLOB_BASE + k, d.ljust(SLOT, b"\xff"), len(d), "blob"))
+    return blocks, man
 
 
 def stop_scanout_from_flash(c):
@@ -342,28 +527,41 @@ def stop_scanout_from_flash(c):
     c.wr("FB1_BASE", RAMA + 0x10000)
 
 
-def cmd_verify(deck, args, c=None):
-    img, man = load_built(deck)
+def read_linear(c, addr, n):
+    c.wr("PORT3_ADDR", addr)
+    return b"".join(struct.pack("<I", c.rd("PORT3_RDATA")) for _ in range((n + 3) // 4))[:n]
+
+
+def verify_block(c, blk):
+    addr, data, n, kind = blk
+    if kind == "slot":
+        got = read_rows(c, addr, H)
+        want = b"".join(data[y * 256: y * 256 + 160] for y in range(H))
+    else:
+        got, want = read_linear(c, addr, n), data[:n]
+    return sum(1 for a, b in zip(got, want) if a != b)
+
+
+def cmd_verify(deck, args, c=None, blocks=None):
+    if blocks is None:
+        blocks, _ = load_built(deck)
     if c is None:
         c, _ = connect(args.port)
     bad = []
-    for k in range(len(img) // SLOT):
-        addr = FLASH_BASE + k * SLOT
-        got = read_rows(c, addr, H)
-        want = b"".join(img[k * SLOT + y * 256: k * SLOT + y * 256 + 160] for y in range(H))
-        diff = sum(1 for a, b in zip(got, want) if a != b)
-        print(f"  slot {k:2d} @ {addr:#08x}: {'OK' if diff == 0 else f'{diff} bytes differ'}")
+    for blk in blocks:
+        diff = verify_block(c, blk)
+        print(f"  {blk[3]} @ {blk[0]:#08x}: {'OK' if diff == 0 else f'{diff} bytes differ'}")
         if diff:
-            bad.append(k)
+            bad.append(blk)
     return bad
 
 
 def cmd_flash(deck, args):
-    img, man = load_built(deck)
-    lo, hi = FLASH_BASE, FLASH_BASE + len(img)
-    assert lo >= FLASH_BASE and hi <= FLASH_END and lo % SLOT == 0
-    print(f"This erases and programs the Pmod flash {lo:#08x}..{hi:#08x} ({len(img) // SLOT} x 64 KiB blocks).\n"
-          f"Below {FLASH_BASE:#x} (the boot image) is not touched.")
+    blocks, man = load_built(deck)
+    for addr, data, _, _ in blocks:
+        assert FLASH_BASE <= addr and addr + SLOT <= FLASH_END and addr % SLOT == 0 and len(data) == SLOT
+    print(f"This erases and programs {len(blocks)} x 64 KiB blocks of the Pmod flash between {blocks[0][0]:#08x} and "
+          f"{blocks[-1][0] + SLOT:#08x}.\nBelow {FLASH_BASE:#x} (the boot image) is not touched.")
     if not args.yes and input("type 'flash' to continue: ").strip() != "flash":
         print("cancelled")
         return 1
@@ -373,21 +571,18 @@ def cmd_flash(deck, args):
     if jedec not in (0xEF4018, 0xEF7018):                  # W25Q128JV-IQ / -IM
         raise SystemExit(f"unexpected flash JEDEC {jedec:06x} (want ef4018 / ef7018); not writing")
     t0 = time.time()
-    for k in range(len(img) // SLOT):
-        addr = FLASH_BASE + k * SLOT
-        slot = img[k * SLOT:(k + 1) * SLOT]
+    for addr, data, _, kind in blocks:
         raw(c, cu, 0x06); raw(c, cu, 0xD8, addr=addr); flash_busy_wait(c, cu, 3.0)    # 64 KiB block erase
-        program_blind(c, cu, addr, slot)
-        print(f"  slot {k:2d} @ {addr:#08x} written ({time.time() - t0:.0f} s)")
-    bad = cmd_verify(deck, args, c)
+        program_blind(c, cu, addr, data)
+        print(f"  {kind} @ {addr:#08x} written ({time.time() - t0:.0f} s)")
+    bad = cmd_verify(deck, args, c, blocks)
     for _ in range(2):                                   # rewrite words that did not stick (no erase needed
         if not bad:                                      # when only 1 -> 0 bits are missing)
             break
-        for k in bad:
-            addr = FLASH_BASE + k * SLOT
-            program_blind(c, cu, addr, img[k * SLOT:(k + 1) * SLOT])
-        bad = cmd_verify(deck, args, c)
-    print("FLASH OK" if not bad else f"FLASH VERIFY FAILED in slots {bad}")
+        for addr, data, _, _ in bad:
+            program_blind(c, cu, addr, data)
+        bad = cmd_verify(deck, args, c, bad)
+    print("FLASH OK" if not bad else f"FLASH VERIFY FAILED at {[hex(b[0]) for b in bad]}")
     return 0 if not bad else 1
 
 
@@ -435,6 +630,7 @@ def main(argv=None):
                     help="SCANOUT_CFG for still slides ({wm[14:8], chunk[6:0]}); default: leave as is")
     ap.add_argument("--addr", type=lambda x: int(x, 0), default=0, help="scan-test: flash address to scan out")
     ap.add_argument("--yes", action="store_true", help="flash: skip the confirmation prompt")
+    ap.add_argument("--all-stills", action="store_true", help="build: every slide a still (no live models)")
     a = ap.parse_args(argv)
     if a.cmd == "scan-test":
         return cmd_scan_test(a)
