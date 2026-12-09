@@ -19,15 +19,16 @@ ovl_bpp = 2
 # font_bold = "fonts/MyFont-Bold.ttf"
 
 [standalone]
-stills = ["title", "objectives", "geometry", "raster", "memory", "verification", "related", "gallery", "questions"]
+stills = ["title", "objectives", "geometry", "raster", "memory", "verification", "related", "gallery", "gallery_wpi_campus", "gallery_teapot", "gallery_torus_knot", "gallery_starfighter", "gallery_robot", "gallery_crate", "questions"]
 
 # Models selectable with model:NAME.
 [models]
 a320neo = { model = "assets/a320neo/a320neo.obj", color = "grey", preserve_winding = true }
-goat = { model = "assets/goat/goat.obj", color = "gold", preserve_winding = true }
+goat = { model = "assets/goat/goat_tex.obj", tex = "assets/goat/goat_tex.bin", preserve_winding = true, ramps = ["grey", "gold", "blue", "brown"] }   # slides/tools/make_goat_tex.py; slots 0 + 3
+goat_plain = { model = "assets/goat/goat.obj", color = "gold", preserve_winding = true }
 wpi_campus = { model = "assets/wpi_campus/wpi_campus.obj", color = "grey" }
 croc_source = { model = "assets/croc/croc_source.obj", color = "green", ramps = ["grey", "red", "gold", "green"] }
-gompei = { model = "assets/gompei/gompei.obj", tex = "assets/gompei/gompei_tex.bin", palette6 = [0, 21, 42, 63, 16, 32, 48, 53, 20, 36, 56, 61, 1, 2, 7, 27] }
+gompei = { model = "assets/gompei/gompei.obj", tex = "assets/gompei/gompei_tex.bin", palette6 = [0, 21, 42, 63, 20, 41, 62, 63, 16, 32, 48, 53, 1, 6, 22, 27] }   # texture v2: grey, cream fur, crimson, dusk blue
 croc_textured = { model = "assets/croc/croc_lowpoly.obj", tex = "assets/croc/croc_tex.bin", ramps = ["grey", "red", "gold", "green"] }
 aether = { model = "assets/aether/aether_lowpoly.obj", tex = "assets/aether/aether_tex.bin", palette6 = [0, 21, 42, 63, 17, 18, 39, 59, 5, 10, 31, 47, 1, 6, 22, 27] }
 teapot = { model = "showcase/teapot.obj" }
