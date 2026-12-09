@@ -24,11 +24,11 @@ id = "title"
 kind = "title"
 presenter = "Ryan"
 secs = 25
-title = "CRAC: Croc Rasterizer Accelerator Chip"
+title = "Æther (CRAC): Croc Rasterizer Accelerator Chip"
 subtitle = "A self-contained 3D GPU for TSMC 180 nm"
-lines = ["Ryan Ranjitkar  &  TODO partner name", "ECE574 Advanced Digital Systems Design, Fall 2026"]
-hero = "Every slide here is drawn live by CRAC"
-model3d = { model = "text:CRAC", size = 38, spin = [0, 2], rot = [0, 0], pdf_frame = 0 }
+lines = ["Ryan Ranjitkar  &  David Barber", "ECE574 Advanced Digital Systems Design, Fall 2026"]
+hero = "Every slide here is drawn live by Æther"
+model3d = { model = "text:ÆTHER", size = 38, spin = [1, 2], rot = [0, 0], pdf_frame = 0 }
 # image = "assets/incoming/wpi_logo.png"   # official PNG from WPI Marketing; not committed
 notes = "Open on the hook: this deck is not on a laptop, it comes out of our chip's VGA path (FPGA build of the tapeout RTL)."
 
@@ -74,7 +74,7 @@ notes = "Walk the diagram left to right: memory in, triangles through, pixels ou
 [[slide]]
 id = "geometry"
 section = "Architecture"
-presenter = "TODO partner"
+presenter = "David"
 secs = 60
 title = "Boot and geometry engine"
 bullets = [
@@ -84,14 +84,14 @@ bullets = [
   "- Back-face cull, per-vertex N.L lighting",
   "One multiplier and one divider, time-multiplexed",
 ]
-model3d = { model = "../assets/models/suzanne.obj", smooth8 = true, dither = false, soft_h = true, spin = [0, 2], rot = [0, 128] }
+model3d = { model = "../assets/models/suzanne.obj", smooth8 = true, dither = false, soft_h = true, spin = [1, 2], rot = [0, 128] }
 notes = "Partner's blocks. Mention the shared multiplier as the area trade-off."
 
 # ------------------------------------------------------------------ 5
 [[slide]]
 id = "demo_geometry"
 section = "Live"
-presenter = "TODO partner"
+presenter = "David"
 secs = 50
 title = "Live: geometry + pixel shaders"
 bullets = ["Rotation, lighting and culling in hardware", "32-byte programmable pixel shader"]
@@ -207,7 +207,7 @@ notes = "1=soft-H, 2=4x4 tiled cache, 3=screendoor, 4=mipmaps, 5=UV scroll."
 [[slide]]
 id = "memory"
 section = "Architecture"
-presenter = "TODO partner"
+presenter = "David"
 secs = 60
 title = "Memory system and display path"
 bullets = [
@@ -223,7 +223,7 @@ notes = "Scaling at scanout instead of a 640x480 buffer saves 4x memory and fill
 [[slide]]
 id = "verification"
 section = "Verification"
-presenter = "TODO partner"
+presenter = "David"
 secs = 80
 title = "Verification strategy"
 bullets = [
@@ -240,7 +240,7 @@ notes = "Graded on completeness: say how you decided you had enough tests."
 [[slide]]
 id = "optimizations"
 section = "Optimizations"
-presenter = "TODO partner"
+presenter = "David"
 secs = 80
 title = "Design optimizations"
 layout = "stack"
@@ -279,7 +279,7 @@ notes = "Be upfront: typical corner only, 55 Innovus DRC violations still open, 
 [[slide]]
 id = "layout"
 section = "Implementation"
-presenter = "TODO partner"
+presenter = "David"
 secs = 30
 title = "Layout"
 image = "assets/incoming/layout.png"     # die-level screenshot; ask the instructor first (TSMC NDA); never commit
@@ -289,7 +289,7 @@ bullets = []
 [[slide]]
 id = "related"
 section = "Related work"
-presenter = "TODO partner"
+presenter = "David"
 secs = 60
 title = "Related work"
 layout = "stack"
@@ -299,7 +299,7 @@ table = [
   ["Croc/MLEM", "IHP 130", "5 mm2", "72 MHz", "RISC-V MCU"],
   ["TinyGPU v3", "SKY130", "6x4 tiles", "25 MHz", "3D raster"],
   ["Borg", "GF180", "3.9x5.1 mm", "5 MHz", "FP32 GPU"],
-  ["CRAC", "TSMC 180", "2x2 mm", "80 MHz", "3D raster"],
+  ["Æther (CRAC)", "TSMC 180", "2x2 mm", "80 MHz", "3D raster"],
 ]
 notes = "Clock figures are what each project reports; say which are measured vs sign-off."
 
@@ -318,4 +318,4 @@ bullets = [
   "Next: DRC clean-up, slow-corner timing, Calibre DRC/LVS",
 ]
 ramps = ["grey", "red", "gold", "green"]
-model3d = { model = "croc", spin = [0, 2], rot = [16, 0] }
+model3d = { model = "croc", spin = [1, 2], rot = [16, 0] }

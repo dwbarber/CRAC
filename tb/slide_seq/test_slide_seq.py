@@ -41,3 +41,8 @@ def test_rom_size_matches_top():
     assert m and int(m.group(1)) == sa.ROM_AW
     m = re.search(r"parameter int    ROM_AW   = (\d+)", (REPO / "fpga/basys3/slide_seq.sv").read_text())
     assert m
+
+
+def test_sw_flip():
+    run("sw_flip", [REPO / "rtl/common/sync2.sv", REPO / "fpga/basys3/sw_flip.sv"], "sw_flip", "cocotb_sw_flip",
+        parameters={"CYC": 20}, test_dir=Path(__file__).parent)

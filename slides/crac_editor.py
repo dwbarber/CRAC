@@ -231,6 +231,24 @@ def preview(data,path,i,golden=False,hires=False,rgb444=False,frame=None):
     return dict(png='data:image/png;base64,'+base64.b64encode(out.getvalue()).decode(),box=box,palette=pal,messages=messages,report=report(data,path))
 
 
+def animate(data, path, i, frames=48, step=4):
+    """Board animation of slide i from the golden model (what the Basys 3 renders), as a GIF data URL.
+    Uses the unsaved deck in the browser; needs no board and no flash write."""
+    import standalone
+    validate(data)
+    deck = normalize(data, path); s = deck['slide'][i]
+    if not (s['hybrid'] or s['kind'] == 'demo'):
+        raise ValueError('This slide has no live model: it is a still picture on the board.')
+    fr, pal, spill = standalone.anim_frames(deck, crac.find_fonts(deck), i, frames, step)
+    lut = ((np.array(pal, np.uint8) >> 4) * 17).astype(np.uint8)
+    ims = [Image.fromarray(lut[f]).resize((640, 480), Image.NEAREST) for f in fr]
+    out = io.BytesIO()
+    ims[0].save(out, format='GIF', save_all=True, append_images=ims[1:], duration=200, loop=0)
+    msg = ['Board animation (golden model, every 4th frame of %d).' % (frames * step)]
+    if spill: msg.append(f'WARNING: the model leaves its box by up to {spill} px at some angle: it would leave trails over the text. Make model3d.size smaller or the box bigger.')
+    return dict(gif='data:image/gif;base64,' + base64.b64encode(out.getvalue()).decode(), messages=msg, spill=spill)
+
+
 class Editor:
     def __init__(self,path):
         self.path=path.resolve(); self.lock=threading.RLock(); self.token=secrets.token_urlsafe(24)
@@ -308,6 +326,8 @@ def main():
                 if route=='/api/save': out=app.save(p)
                 elif route=='/api/preview':
                     with app.lock: out=preview(p['data'],app.path,int(p['index']),p.get('golden',False),p.get('hires',False),p.get('rgb444',False),p.get('frame'))
+                elif route=='/api/animate':
+                    with app.lock: out=animate(p['data'],app.path,int(p['index']))
                 elif route=='/api/upload': out=app.upload(p)
                 elif route=='/api/command': out=app.command(p)
                 else: return self.js({'error':'Not found'},404)

@@ -34,7 +34,7 @@ if {$top eq "top_raster"} {
                  rtl/raster/*.sv rtl/feeder/*.sv rtl/geom/*.sv rtl/boot/*.sv rtl/pad/*.sv]] \
     rtl/crac_core.sv rtl/crac_top.sv \
     [lsort [glob fpga/uart/*.sv fpga/soak/*.sv]] \
-    fpga/basys3/clocks.sv fpga/basys3/btn_pulse.sv fpga/basys3/btn_to_snes.sv fpga/basys3/seg7_fps.sv fpga/basys3/slide_seq.sv fpga/basys3/$top.sv]
+    fpga/basys3/clocks.sv fpga/basys3/btn_pulse.sv fpga/basys3/btn_to_snes.sv fpga/basys3/seg7_fps.sv fpga/basys3/slide_seq.sv fpga/basys3/sw_flip.sv fpga/basys3/$top.sv]
   set xdc constraints/basys3.xdc
 }
 

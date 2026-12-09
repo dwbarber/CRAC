@@ -2,6 +2,7 @@
 """standalone.py: present from the Basys 3 alone (buttons, no PC, no UART during the talk).
 
   python3 slides/standalone.py build  [DECK]               slide images + flash image + slide_seq ROM
+  python3 slides/standalone.py preview [DECK] [--only ids]  animated GIFs of the live slides (golden model, no board)
   python3 slides/standalone.py show   [DECK] -p PORT N     run slide N's script over UART (no flash write)
   python3 slides/standalone.py scan-test -p PORT [--addr A] scanout straight from flash: underruns in 2 s
   python3 slides/standalone.py flash  [DECK] -p PORT       erase + program + verify the slide region (asks first)
@@ -315,6 +316,39 @@ def live_hybrid_ops(deck, fonts, i, slot_addr, rec):
     return rec.ops + [OP_END << 28], idx, regs
 
 
+STAGE_C_TUMBLE = (0, 1, 2)            # cube, chip slab, pyramid; the floor and the glass pane keep their spin
+
+
+def tumble_stage_c(img):
+    """Stage C scene with x spin on the textured objects (the golden-model scene spins them about y only)."""
+    from cracmodel import image
+    p = image.parse(img)
+    t = bytearray(p["table"])
+    for k in STAGE_C_TUMBLE:
+        if k < p["obj_count"] and t[32 * k + 19] == 0:
+            t[32 * k + 19] = 1                          # w4[31:24] = sp_ax
+    off = img.find(p["table"])
+    return img[:off] + bytes(t) + img[off + len(t):]
+
+
+class stage_c_tumble:
+    """Context: crac_slides' Stage C demo builds a tumbling scene (deck [standalone] stage_c_tumble, default on)."""
+
+    def __init__(self, deck):
+        self.on = deck.get("standalone", {}).get("stage_c_tumble", True)
+
+    def __enter__(self):
+        from cracmodel import image
+        self.orig = image.stage_c_scene
+        if self.on:
+            image.stage_c_scene = lambda *a, **k: tumble_stage_c(self.orig(*a, **k))
+        return self
+
+    def __exit__(self, *exc):
+        from cracmodel import image
+        image.stage_c_scene = self.orig
+
+
 def live_demo_ops(deck, i, rec):
     """crac_slides' demo path: blank, upload the scene (Show.upload_demo), reveal after a fresh frame."""
     s = deck["slide"][i]
@@ -322,7 +356,8 @@ def live_demo_ops(deck, i, rec):
     rec.ops = quiesce_ops()
     rec.blank()
     sh.st = dict(s["demo"])
-    sh.upload_demo()
+    with stage_c_tumble(deck):
+        sh.upload_demo()
     if sh.st.get("scene") == "stage_c" and not deck.get("standalone", {}).get("stage_c_scroll", False):
         rec.wr("ANIM_CTRL", 0)          # UV scroll off: the board showed a texture band with it on (spin stays)
     rec.reveal()
@@ -394,6 +429,80 @@ def cmd_build(deck, args):
     print(f"\n{len(scripts)} slides: {len(image) // SLOT} images = {len(image)} B @ {FLASH_BASE:#x}, "
           f"scene data {len(blob)} B @ {BLOB_BASE:#x}\nROM {used}/{1 << ROM_AW} words -> {ROM_FILE}\n"
           f"previews: {od / 'png'}")
+
+
+# ------------------------------------------------------------------------------------------ preview (no board)
+def anim_frames(deck, fonts, i, n, step):
+    """Golden-model frames of slide i as the board renders it: (list of (240,320) indices, palette, spill px).
+    spill = most pixels any frame drew outside the model box (live text slides; trails over the text)."""
+    from cracmodel import geom, image, raster, record
+    s = deck["slide"][i]
+    if s.get("hybrid"):
+        base, img, _, pal, box = cs._hybrid_data(deck, fonts, i)
+        p = image.parse(img)
+        models = {o.model_base: p["payload"][o.model_base - 0x1040000:] for o in p["objs"]}
+        per = geom.run_scene(p["objs"], models, n * step, dist=p["dist"], return_per_obj=True)
+        x0, y0, x1, y1 = (int(round(v)) for v in box)
+        out = np.ones(base.shape, bool); out[y0:y1, x0:x1] = False
+        frames, spill = [], 0
+        for f in range(0, n * step, step):
+            rnd = raster.Renderer(prog=p["shader"], plen=len(p["shader"]), uv_en=True,
+                                  tex_mem=p["textures"] or None, tex_bpp=4, tex_cache=1)
+            col = rnd.fb[rnd.back]; col[:] = base; rnd.z[:] = 0xFF
+            for obj, ow in per[f]:
+                for hd, vs in record.parse(ow):
+                    if hd.op == record.OP_TRI:
+                        raster.draw(hd, vs, col, rnd.z, (rnd.prog, rnd.plen, 0), True,
+                                    tex_mem=p["textures"] or None, tex_base=obj.tex_base_u16 << 7, tex_bpp=4,
+                                    tex_cache=1)
+            spill = max(spill, int((col[out] != base[out]).sum()))
+            frames.append(col.copy())
+        return frames, [tuple(c) for c in pal], spill
+    st = dict(s["demo"])
+    if st.get("scene") == "stage_c":
+        with stage_c_tumble(deck):
+            img = image.stage_c_scene(spin=True, tiled=True)
+        fr = image.render_v2_frames(img, nframes=n * step, pads=[(0, False)] * (n * step),
+                                    screendoor=image.STAGE_C_SCREENDOOR, mip_cfg=image.STAGE_C_MIP_CFG,
+                                    tex_tiled=True)
+    else:
+        img = cs.demo_image(deck, st)
+        p = image.parse(img)
+        if p["version"] == 2:
+            fr = image.render_v2_frames(img, nframes=n * step)
+        else:                                       # single-model image: crac_uart.upload_image's pose / SPIN
+            pose = geom.Pose(24, 0, 229, dist=p["dist"], spin=(1, 3, 0), spin_en=st.get("spin", True))
+            fr = []
+            for words in geom.run(p["payload"], p["ntri"], n * step, pose, [(0, False)] * (n * step)):
+                tris = [(h, v) for h, v in record.parse(words) if h.op == record.OP_TRI]
+                fr.append(raster.Renderer(prog=p["shader"], plen=len(p["shader"])).frame(tris)[0])
+    pal = [cs.code_rgb(c) for c in image.parse(img)["palette"]]
+    return [np.asarray(f) for f in fr[::step]], pal, 0
+
+
+def cmd_preview(deck, args):
+    """Animated GIFs of every live slide from the golden model (bit-exact with the RTL) + box-fit check."""
+    fonts = cs.find_fonts(deck)
+    od = out_dir(deck) / "anim"
+    od.mkdir(parents=True, exist_ok=True)
+    want = set(args.only.split(",")) if args.only else None
+    bad = 0
+    for i, s in enumerate(deck["slide"]):
+        if not (s.get("hybrid") or s["kind"] == "demo") or s.get("board") == "still" or s["id"] in still_ids(deck):
+            continue
+        if want and s["id"] not in want and str(i + 1) not in want:
+            continue
+        t = time.time()
+        frames, pal, spill = anim_frames(deck, fonts, i, args.frames, args.step)
+        lut = ((np.array(pal, np.uint8) >> 4) * 17).astype(np.uint8)
+        ims = [Image.fromarray(lut[f]).resize((640, 480), Image.NEAREST) for f in frames]
+        gif = od / f"{i + 1:02d}_{s['id']}.gif"
+        ims[0].save(gif, save_all=True, append_images=ims[1:], duration=int(1000 * args.step / 20), loop=0)
+        note = "" if spill == 0 else f"  WARNING: model leaves its box by up to {spill} px (lower model3d.size)"
+        bad += spill > 0
+        print(f"  {i + 1:2d} {s['id']:16s} {len(frames)} frames ({time.time() - t:.0f} s) -> {gif.name}{note}")
+    print(f"\nGIFs in {od}  (~20 fps board speed; open in a browser or image viewer)")
+    return 1 if bad else 0
 
 
 # ------------------------------------------------------------------------------------------ board side
@@ -570,18 +679,30 @@ def cmd_flash(deck, args):
     jedec = c.rd("ID_FLASH") & 0xFFFFFF
     if jedec not in (0xEF4018, 0xEF7018):                  # W25Q128JV-IQ / -IM
         raise SystemExit(f"unexpected flash JEDEC {jedec:06x} (want ef4018 / ef7018); not writing")
+    import hashlib
+    state_f = out_dir(deck) / "flashed.json"           # what this tool last wrote and verified, per block
+    state = {} if args.full or not state_f.is_file() else json.loads(state_f.read_text())
+    key = lambda blk: hashlib.sha256(blk[1]).hexdigest()
+    todo = [blk for blk in blocks if state.get(f"{blk[0]:#x}") != key(blk)]
+    print(f"  {len(blocks) - len(todo)} of {len(blocks)} blocks unchanged since the last write (skipped; --full "
+          f"rewrites all)")
     t0 = time.time()
-    for addr, data, _, kind in blocks:
+    for addr, data, _, kind in todo:
         raw(c, cu, 0x06); raw(c, cu, 0xD8, addr=addr); flash_busy_wait(c, cu, 3.0)    # 64 KiB block erase
         program_blind(c, cu, addr, data)
         print(f"  {kind} @ {addr:#08x} written ({time.time() - t0:.0f} s)")
-    bad = cmd_verify(deck, args, c, blocks)
+    blocks = todo
+    bad = cmd_verify(deck, args, c, blocks) if blocks else []
     for _ in range(2):                                   # rewrite words that did not stick (no erase needed
         if not bad:                                      # when only 1 -> 0 bits are missing)
             break
         for addr, data, _, _ in bad:
             program_blind(c, cu, addr, data)
         bad = cmd_verify(deck, args, c, bad)
+    for blk in blocks:
+        if blk not in bad:
+            state[f"{blk[0]:#x}"] = key(blk)
+    state_f.write_text(json.dumps(state, indent=1))
     print("FLASH OK" if not bad else f"FLASH VERIFY FAILED at {[hex(b[0]) for b in bad]}")
     return 0 if not bad else 1
 
@@ -622,7 +743,7 @@ def cmd_scan_test(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["build", "show", "scan-test", "flash", "verify"])
+    ap.add_argument("cmd", choices=["build", "preview", "show", "scan-test", "flash", "verify"])
     ap.add_argument("deck", nargs="?", default=str(HERE / "deck.toml"))
     ap.add_argument("n", nargs="?", type=int, default=1, help="show: slide number (1-based)")
     ap.add_argument("-p", "--port", default="/dev/ttyUSB1")
@@ -630,12 +751,16 @@ def main(argv=None):
                     help="SCANOUT_CFG for still slides ({wm[14:8], chunk[6:0]}); default: leave as is")
     ap.add_argument("--addr", type=lambda x: int(x, 0), default=0, help="scan-test: flash address to scan out")
     ap.add_argument("--yes", action="store_true", help="flash: skip the confirmation prompt")
+    ap.add_argument("--full", action="store_true", help="flash: rewrite every block, not only the changed ones")
     ap.add_argument("--all-stills", action="store_true", help="build: every slide a still (no live models)")
+    ap.add_argument("--frames", type=int, default=64, help="preview: frames per GIF")
+    ap.add_argument("--step", type=int, default=4, help="preview: board frames between GIF frames (64 x 4 = one x turn)")
+    ap.add_argument("--only", default="", help="preview: comma-separated slide ids or numbers")
     a = ap.parse_args(argv)
     if a.cmd == "scan-test":
         return cmd_scan_test(a)
     deck = cs.load_deck(Path(a.deck))
-    return {"build": cmd_build, "show": cmd_show, "flash": cmd_flash,
+    return {"build": cmd_build, "preview": cmd_preview, "show": cmd_show, "flash": cmd_flash,
             "verify": lambda d, x: 1 if cmd_verify(d, x) else 0}[a.cmd](deck, a) or 0
 
 

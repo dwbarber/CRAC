@@ -1,8 +1,8 @@
 // top_gpu.sv: Basys 3 full-GPU top-level instantiating 12-bit RGB444 crac_top, QSPI Pmod on JB,
 // 1 Mbaud UART CSR bridge, PRBS soak on P4, button-to-SNES gamepad bridge (btnU/D/L/R + sw[3:1]),
 // and an always-on FPS readout on the 7-segment display (seg7_fps).
-// SLIDES_EN=1: standalone presentation. slide_seq plays per-slide CSR scripts from a ROM (slides/standalone.py)
-// on btnR (next) / btnL (previous); btnL/btnR then no longer reach the SNES pad bridge.
+// SLIDES_EN=1: standalone presentation. slide_seq plays per-slide CSR scripts (slides/standalone.py):
+// flip sw[14] (either way) = next slide, flip sw[15] = previous; the buttons keep driving the pad/camera.
 `default_nettype none
 module top_gpu #(
   parameter int BAUD_DIV = 50,
@@ -17,7 +17,7 @@ module top_gpu #(
 ) (
   input  wire logic       clk,
   input  wire logic       btnC, btnU, btnD, btnL, btnR,
-  input  wire logic [3:0] sw,
+  input  wire logic [15:0] sw,
   output logic      [7:0] led,
   input  wire logic       RsRx,
   output logic            RsTx,
@@ -139,8 +139,8 @@ module top_gpu #(
     logic nxt_p, prv_p, s_req, s_gnt, s_we, s_rvalid;
     logic [11:0] s_addr;
     logic [31:0] s_wdata, a_rdata;
-    btn_pulse u_bn (.clk(clk_core), .rst_n(rst_core_n), .btn(btnR), .pulse(nxt_p));
-    btn_pulse u_bp (.clk(clk_core), .rst_n(rst_core_n), .btn(btnL), .pulse(prv_p));
+    sw_flip u_fn (.clk(clk_core), .rst_n(rst_core_n), .sw(sw[14]), .pulse(nxt_p));
+    sw_flip u_fp (.clk(clk_core), .rst_n(rst_core_n), .sw(sw[15]), .pulse(prv_p));
     slide_seq #(.ROM_AW(SLIDE_ROM_AW), .ROM_FILE(SLIDE_ROM)) u_seq (
       .clk(clk_core), .rst_n(rst_core_n), .next_p(nxt_p), .prev_p(prv_p), .mem_ready, .boot_done,
       .req(s_req), .we(s_we), .addr(s_addr), .wdata(s_wdata), .gnt(s_gnt), .rvalid(s_rvalid), .rdata(a_rdata),
@@ -153,16 +153,14 @@ module top_gpu #(
       .s_req(h_req), .s_we(h_we), .s_addr(h_addr), .s_wdata(h_wdata), .s_gnt(h_gnt), .s_rvalid(h_rvalid),
       .s_rdata(h_rdata));
     assign csr_rdata = a_rdata;
-    assign pad_l = 1'b0;
-    assign pad_r = 1'b0;
   end else begin : g_noslides
     assign h_req = csr_req;  assign h_we = csr_we;  assign h_addr = csr_addr;  assign h_wdata = csr_wdata;
     assign csr_gnt = h_gnt;  assign csr_rvalid = h_rvalid;  assign csr_rdata = h_rdata;
     assign seq_core_rst = 1'b0;
     assign slide_cur = 8'd0;  assign slide_shown = 1'b0;  assign slide_busy = 1'b0;
-    assign pad_l = btnL;
-    assign pad_r = btnR;
   end
+  assign pad_l = btnL;
+  assign pad_r = btnR;
 
   // ---------------- Basys 3 buttons -> SNES pad bridge
   logic pad_latch, pad_clk, pad_data;
@@ -211,6 +209,6 @@ module top_gpu #(
     .clk(clk_core), .rst_n(rst_core_n), .frame_pulse(frame_done), .seg, .dp, .an);
 
   logic unused;
-  assign unused = ^{irq, de, ext_wdata[31:25], slide_cur, slide_shown, slide_busy, seq_core_rst, rst_pix_n};
+  assign unused = ^{irq, de, ext_wdata[31:25], slide_cur, slide_shown, slide_busy, seq_core_rst, rst_pix_n, sw[13:4], sw[15:14]};
 endmodule
 `default_nettype wire

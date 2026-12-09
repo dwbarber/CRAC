@@ -30,6 +30,7 @@ def build_sim() -> Path:
         REPO / "fpga/basys3/btn_to_snes.sv",
         REPO / "fpga/basys3/seg7_fps.sv",
         REPO / "fpga/basys3/slide_seq.sv",
+        REPO / "fpga/basys3/sw_flip.sv",
         REPO / "fpga/basys3/top_gpu.sv",
     ]
     tb = [

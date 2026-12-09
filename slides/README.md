@@ -41,19 +41,33 @@ re-uploading, as long as the board wasn't power-cycled.
 
 Don't show `assets/models/mario_*` anywhere in the talk or the PDF (ripped game asset).
 
-## Standalone (Basys 3 buttons, no PC)
+## Standalone (Basys 3, no PC)
 
-Slides with a 3D model (`model3d`) or a `demo` run live on the board: the slide text and the scene come from
-the Pmod flash, and the model spins exactly as with the UART presenter. Everything else is a still picture.
-Mark a model slide `board = "still"` to show it as a picture instead (or use the editor's
-"On the board" setting). Stage C UV scroll is off by default on the board (`[standalone] stage_c_scroll = true`).
+**Navigate:** flip **SW14** (either way) = next slide, flip **SW15** = previous. **btnC** = back to slide 1.
+The buttons and sw[3:1] drive the camera / pose of the live model, as before.
 
+Slides with a 3D model (`model3d`) or a `demo` run live: text and scene come from the Pmod flash and the
+model tumbles exactly as with the UART presenter. Other slides are still pictures. Mark a model slide
+`board = "still"` (editor: "On the board") to show a picture instead.
+
+**Edit:** `python slides/crac_editor.py` (opens http://127.0.0.1:8765/)
+1. Pick a slide on the left, or **+ Slide** / **Copy** / **Delete** / **↑ ↓ Move**.
+2. Right panel: title, bullets (one per line, `- ` = sub-bullet), presenter, seconds, slide type
+   (Static, Title, Title + 3D, Hybrid 3D = text + live model, Live demo); the Visual group holds an image,
+   table or bar chart.
+3. Images, OBJ models, textures: **Browse…** next to the field copies the file into `slides/assets/incoming/`.
+   Keep a picture simple: the board has 16 colors per slide.
+4. Live model: drag the cyan box; **Animate** plays it exactly as the board renders it (golden model) and
+   warns if it ever leaves its box. No board, no flash.
+5. **Save deck**, then **Build for board** and **Write to board** (only changed 64 KiB blocks are written,
+   usually seconds), then press btnC. No new bitstream is needed for slide edits.
+
+CLI equivalents:
 ```
-python slides/crac_editor.py                       # edit; "Build for board", then "Write to board"
-python slides/standalone.py build                  # same as "Build for board"
-python slides/standalone.py flash -p PORT          # same as "Write to board" (boot image untouched)
+python slides/standalone.py build                  # Build for board
+python slides/standalone.py preview [--only ids]   # GIFs of the live slides in out/standalone/anim/
+python slides/standalone.py flash -p PORT          # Write to board (--full rewrites everything)
 ```
-After writing, press btnC: the board reloads the slide scripts from flash, so editing slides never needs a new
-bitstream. The bitstream itself (only when the RTL changes): `SLIDES=1 make bit TOP=top_gpu STAGE=3`.
-
-btnR = next, btnL = previous, btnC = back to slide 1.
+The bitstream itself (only when the RTL changes): `SLIDES=1 make bit TOP=top_gpu STAGE=3`.
+Stage C UV scroll is off by default on the board (`[standalone] stage_c_scroll = true`); its textured
+objects tumble (`[standalone] stage_c_tumble = false` to spin them about y only).
