@@ -19,7 +19,7 @@ ovl_bpp = 2
 # font_bold = "fonts/MyFont-Bold.ttf"
 
 [standalone]
-stills = ["title", "objectives", "geometry", "raster", "memory", "verification", "related", "gallery", "gallery_wpi_campus", "gallery_teapot", "gallery_torus_knot", "gallery_starfighter", "gallery_robot", "gallery_crate", "questions"]
+stills = ["title", "what_is_gpu", "objectives", "geometry", "raster", "memory", "verification", "related", "gallery", "gallery_teapot", "gallery_torus_knot", "gallery_starfighter", "gallery_robot", "gallery_crate", "questions"]
 
 # Models selectable with model:NAME.
 [models]
@@ -71,15 +71,36 @@ kind = "title"
 presenter = "Ryan"
 secs = 25
 title = "Æther"
-subtitle = "A self-contained 3D GPU for TSMC 180 nm"
+subtitle = "A self-contained GPU for TSMC 180 nm"
 lines = ["Ryan Ranjitkar  &  David Barber", "ECE574 Advanced Digital Systems Design, Fall 2026"]
 hero = "Every slide here is drawn live by Æther"
 palette6 = [0, 21, 42, 63, 17, 18, 39, 59, 5, 10, 31, 47, 1, 6, 22, 27]   # grey, violet, cyan, dusk blue (Æther logo)
-model3d = { model = "assets/aether/aether_lowpoly.obj", tex = "assets/aether/aether_tex.bin", size = 135, box = [0, 0, 320, 98], spin = [0, 1], rot = [0, 0], pdf_frame = 0 }   # box to the screen edges: the turning word stays inside over a full turn
+model3d = { model = "assets/aether/aether_lowpoly.obj", tex = "assets/aether/aether_tex.bin", size = 75, box = [0, 0, 320, 98], spin = [0, 1], rot = [0, 0], pdf_frame = 0 }   # box to the screen edges: the turning word stays inside over a full turn
 # image = "assets/incoming/wpi_logo.png"   # official PNG from WPI Marketing; not committed
 notes = "Open on the hook: this deck is not on a laptop, it comes out of our chip's VGA path (FPGA build of the tapeout RTL)."
 
+# ------------------------------------------------------------------ 1b
+[[slide]]
+id = "what_is_gpu"
+section = "Background"
+presenter = "Ryan"
+secs = 45
+title = "What is a GPU?"
+bullets = ["A chip built for graphics: the same small math on millions of pixels at once"]
+table_emph = true   # first column in the accent color
+table = [
+  ["", "CPU", "GPU"],
+  ["Cores", "A few big, fast ones", "Many small, simple ones"],
+  ["Best at", "Serial, branchy code", "Same math on lots of data"],
+  ["Goal", "Low latency", "High throughput"],
+]
+ramps = ["grey", "red", "gold", "green"]   # the GPU card texture uses these ramp slots
+model3d = { model = "assets/gpu/gpu_lowpoly.obj", tex = "assets/gpu/gpu_tex.bin", color = "green", size = 62, box = [0, 148, 320, 92], spin = [0, 1], rot = [-8, 0], pdf_frame = 0 }
+notes = "A GPU runs the graphics pipeline: transform the vertices, rasterize triangles into pixels, then shade every pixel. Each step is the same small calculation repeated thousands of times, so a GPU spends its transistors on many simple arithmetic units and on memory bandwidth.\nA CPU makes the opposite trade: a few complex cores with big caches and branch prediction, so one thread of serial, branchy code runs as fast as possible. GPUs instead feed their many cores from wide, high-bandwidth memory.\nÆther is a GPU in this sense, cut down to fit 2 mm x 2 mm: a fixed-function pipeline (geometry, rasterizer, a small programmable pixel shader) with off-chip PSRAM as its memory. Like a big GPU, memory bandwidth is the budget.\nThe card turning below is a generic low-poly graphics card, drawn live by Æther."
+
+
 # ------------------------------------------------------------------ 2
+
 
 [[slide]]
 id = "objectives"
@@ -93,6 +114,7 @@ model3d = { model = "chip", rot = [28, 0], spin = [1, 2] }
 notes = "Say why bandwidth, not logic, is the limiting resource."
 
 # ------------------------------------------------------------------ 3
+
 
 [[slide]]
 id = "architecture"
@@ -108,6 +130,7 @@ notes = "Walk the diagram left to right: memory in, triangles through, pixels ou
 
 # ------------------------------------------------------------------ 4
 
+
 [[slide]]
 id = "geometry"
 section = "Architecture"
@@ -119,6 +142,7 @@ model3d = { model = "../assets/models/suzanne.obj", smooth8 = true, dither = fal
 notes = "Boot FSM\n\nNo CPU, so a state machine does power-on setup.\nWaits for PSRAM power-up, resets it, switches it to quad mode.\nCopies the model from flash into PSRAM and loads the object registers.\nAfter this the chip runs on its own.\n\nObject walker\n\nStage B: a scene can hold up to 16 objects, not just one.\nEach is a 32-byte table entry (model, position, scale, spin, color, texture).\nWalker feeds them to geometry one by one; only the last ends the frame.\nDouble-buffered: software edits one table while hardware reads the other. The swap happens at vsync, so no tearing.\n\nGeometry: rotate, MVP + perspective divide\n\nRotation uses a sine lookup table, so there is no trig hardware.\nThe MVP matrix puts vertices in camera space; the perspective divide shrinks far objects.\nOutput is screen coordinates plus depth, all in fixed point to match the golden model.\n\nBack-face cull, per-vertex N·L lighting\n\nCulling drops triangles facing away, which cuts the triangle count and memory traffic.\nN·L gives a brightness at each vertex.\nThe rasterizer interpolates it (Gouraud), so shading is smooth with no extra framebuffer traffic."
 
 # ------------------------------------------------------------------ 5
+
 
 [[slide]]
 id = "demo_geometry"
@@ -133,6 +157,7 @@ notes = "Opens on Saturn: watch the ring go in front of and behind the planet an
 
 # ------------------------------------------------------------------ 6
 
+
 [[slide]]
 id = "raster"
 section = "Architecture"
@@ -144,6 +169,7 @@ model3d = { model = "torus", color = "red", spin = [1, 3] }
 
 # ------------------------------------------------------------------ 7
 notes = "Edge functions + bounding box; row walker tests covered pixels only\n\nSetup computes the triangle's edge functions and bounding box.\nThe walker goes row by row and checks the edge test first.\nOnly covered pixels touch memory, so empty bounding-box area costs no traffic.\n\nInterpolates Z and intensity; early-Z test\n\nDepth (Z) and brightness are interpolated across the triangle.\nEarly-Z compares depth before any color is written.\nHidden pixels are rejected without a color write, which saves bandwidth.\n\nGouraud ramps + Bayer dither into a 16-color palette\n\nInterpolated brightness picks a shade within a color ramp.\nA 4×4 Bayer dither hides the banding from so few shades.\nThe 16-entry palette holds, for example, 4 ramps of 4 shades.\nNo extra framebuffer traffic: still 4 bits per pixel.\n\n16-pixel span buffer → PSRAM row bursts\n\nPixels collect in a small buffer, 16 at a time.\nThey're written as one burst along a row, not pixel by pixel.\nBursts amortize the QSPI command overhead and stay within the PSRAM's CE# time limit (tCEM)."
+
 
 [[slide]]
 id = "demo_shading"
@@ -158,6 +184,7 @@ notes = "Left = Gouraud + dither, right = flat. Opens on 2x2 dither + 16 shades.
 
 # ------------------------------------------------------------------ 8
 
+
 [[slide]]
 id = "demo_textures"
 section = "Live"
@@ -170,6 +197,7 @@ keys = { "1" = "toggle:jitter", "2" = "toggle:scanlines", "3" = "toggle:softh" }
 notes = "1 = dithered texture sampling, 2 = scanlines, 3 = soft horizontal upscale (FPGA RGB444 build)."
 
 # ------------------------------------------------------------------ Stage overview (before the Stage C demo)
+
 
 [[slide]]
 id = "demo_stage_c"
@@ -219,6 +247,7 @@ notes = "1=soft-H, 2=4x4 tiled cache, 3=screendoor, 4=mipmaps."
 
 # ------------------------------------------------------------------ 9
 
+
 [[slide]]
 id = "memory"
 section = "Architecture"
@@ -230,6 +259,7 @@ model3d = { model = "psram", spin = [1, 2] }
 notes = "Memory is the bottleneck of the whole chip, so the design is built around the one shared QSPI link.\nScanout has to be fed continuously or the screen glitches, so it gets top priority. The renderer uses what's left.\nAt 25 MHz, scanout alone takes about 55% of the link, and about 23% at 50 MHz [model].\nThe PSRAM only allows the chip-select to stay low for a limited time (under 8 µs). The controller therefore splits long transfers into bursts that respect this.\nThe framebuffer is 320×240 at 4 bits per pixel, double-buffered so we draw one frame while showing the other. A small 8-bit Z buffer handles depth.\nRendering at 320×240 and scaling 2× at scanout costs a few gates. A 640×480 framebuffer would cost 4× the memory and traffic."
 
 # ------------------------------------------------------------------ 10
+
 
 [[slide]]
 id = "verification"
@@ -243,6 +273,7 @@ model3d = { model = "a320neo", color = "silver", size = 54, box = [0, 110, 320, 
 notes = "Unit testbenches in cocotb cover each block alone: the memory controller, the rasterizer, scanout. Verilator runs the whole chip with fake memories.\nThe PSRAM model enforces the real chip's timing rules. If our controller violates one, the test fails.\nAssertions catch problems automatically. The big one is a scanout underrun, which would make the screen glitch.\nEdge-case tests target the usual rasterizer failures: very thin or off-screen triangles, depth ties, and texture coordinates wrapping around.\nWe then run the same design on the Basys 3 with the real PSRAM and flash. VGA gives a visual check: if something's wrong, you can see it on screen.\nResult: 122 tests pass in simulation. On hardware it runs at 15.6–20.6 fps with zero underruns [measured]."
 
 # ------------------------------------------------------------------ 11
+
 
 [[slide]]
 id = "optimizations"
@@ -266,6 +297,7 @@ notes = "Sine lookup table: rotation reads a small table, so there is no trig ha
 
 # ------------------------------------------------------------------ 12
 
+
 [[slide]]
 id = "implementation"
 section = "Implementation"
@@ -287,6 +319,7 @@ notes = "Be upfront: typical corner only, 55 Innovus DRC violations still open, 
 
 # ------------------------------------------------------------------ 13
 
+
 [[slide]]
 id = "layout"
 section = "Implementation"
@@ -297,6 +330,7 @@ image = "assets/incoming/layout.png"     # die-level screenshot; ask the instruc
 bullets = []
 
 # ------------------------------------------------------------------ 14
+
 
 [[slide]]
 id = "related"
@@ -311,6 +345,7 @@ model3d = { model = "assets/croc/croc_lowpoly.obj", tex = "assets/croc/croc_tex.
 notes = ""
 
 # ------------------------------------------------------------------ 15
+
 
 [[slide]]
 id = "gallery"
@@ -327,6 +362,7 @@ models = [
     { model = "teapot", color = "grey", size = 40, box = [200, 34, 114, 91], spin = [0, 1], rot = [12, 18] },
     { model = "saturn", size = 39, box = [200, 134, 114, 91], spin = [0, 2], rot = [8, 16] },
 ]
+
 
 [[slide]]
 id = "gallery_2"
@@ -345,6 +381,7 @@ models = [
     { model = "starfighter", color = "blue", flat = true, size = 40, box = [200, 134, 114, 91], spin = [0, 2], rot = [32, 48] },
 ]
 
+
 [[slide]]
 id = "gallery_goat"
 section = "Gallery"
@@ -353,6 +390,7 @@ secs = 10
 title = "Gallery: Goat (textured)"
 ramps = ["grey", "gold", "blue", "brown"]
 model3d = { model = "goat", box = [0, 29, 320, 211], rot = [-8, 63], spin = [0, 1], pdf_frame = 0 }
+
 
 [[slide]]
 id = "gallery_gompei"
@@ -363,14 +401,6 @@ title = "Gallery: Gompei (textured)"
 palette6 = [0, 21, 42, 63, 20, 41, 62, 63, 16, 32, 48, 53, 1, 6, 22, 27]
 model3d = { model = "gompei", box = [0, 29, 320, 211], rot = [0, 0], spin = [0, 1], pdf_frame = 0 }
 
-[[slide]]
-id = "gallery_wpi_campus"
-section = "Gallery"
-presenter = "David"
-secs = 10
-title = "Gallery: WPI campus"
-ramps = ["grey", "red", "gold", "blue"]
-model3d = { model = "wpi_campus", box = [0, 29, 320, 211], color = "grey", rot = [-26, 0], spin = [0, 0], pdf_frame = 0 }
 
 [[slide]]
 id = "gallery_teapot"
@@ -381,6 +411,7 @@ title = "Gallery: Teapot"
 ramps = ["grey", "red", "gold", "blue"]
 model3d = { model = "teapot", box = [0, 29, 320, 211], color = "gold", rot = [16, 0], spin = [0, 1], pdf_frame = 0 }
 
+
 [[slide]]
 id = "gallery_torus_knot"
 section = "Gallery"
@@ -389,6 +420,7 @@ secs = 10
 title = "Gallery: Torus knot"
 ramps = ["grey", "red", "gold", "blue"]
 model3d = { model = "torus_knot", box = [0, 29, 320, 211], color = "red", rot = [32, 0], spin = [1, 2], pdf_frame = 0 }
+
 
 [[slide]]
 id = "gallery_starfighter"
@@ -399,6 +431,7 @@ title = "Gallery: Starfighter"
 ramps = ["grey", "red", "gold", "blue"]
 model3d = { model = "starfighter", box = [0, 29, 320, 211], color = "blue", flat = true, rot = [32, 48], spin = [1, 2], pdf_frame = 0 }
 
+
 [[slide]]
 id = "gallery_robot"
 section = "Gallery"
@@ -408,6 +441,7 @@ title = "Gallery: Low-poly robot"
 ramps = ["grey", "red", "gold", "blue"]
 model3d = { model = "robot", box = [0, 29, 320, 211], color = "blue", flat = true, rot = [8, 0], spin = [0, 1], pdf_frame = 0 }
 
+
 [[slide]]
 id = "gallery_crate"
 section = "Gallery"
@@ -416,6 +450,7 @@ secs = 10
 title = "Gallery: Textured crate"
 ramps = ["grey", "red", "gold", "blue"]
 model3d = { model = "crate", box = [0, 29, 320, 211], rot = [24, 32], spin = [1, 2], pdf_frame = 0 }
+
 
 
 [[slide]]
