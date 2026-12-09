@@ -517,22 +517,19 @@ def pal_codes(pal, chip_bits):
 
 
 # ----------------------------------------------------------------------------------------------- demos
-def flat_vs_gouraud_scene(ramp=4, palette=None):
+def flat_vs_gouraud_scene():
     """Same torus twice: left Gouraud + dither, right flat. Shows the per-object/per-triangle shading switch."""
     from cracmodel import bake, geom, image
     mesh = bake.torus(nu=14, nv=7)
-    ramp_log2 = {4: 1, 16: 3}[ramp]
-    m_g = image.model_bytes(mesh, scale=0.8, pal_base=0 if ramp == 16 else 8,
-                            ramp_log2=ramp_log2, gouraud=True, dither=True)
-    m_f = image.model_bytes(mesh, scale=0.8, pal_base=0 if ramp == 16 else 12,
-                            ramp_log2=ramp_log2, gouraud=False, dither=False)
+    m_g = image.model_bytes(mesh, scale=0.8, pal_base=8, gouraud=True, dither=True)
+    m_f = image.model_bytes(mesh, scale=0.8, pal_base=12, gouraud=False, dither=False)
     b0 = 0x1040000
     flags = geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_SPIN
     objs = [geom.ObjEntry(model_base=b0, ntri=len(m_g) // 32, flags=flags | geom.OBJ_FLAG_GOURAUD,
                           pos=(-330, 0, 0), scale=256, ax=24, ay=0, sp_ax=1, sp_ay=2),
             geom.ObjEntry(model_base=b0 + len(m_g), ntri=len(m_f) // 32, flags=flags,
                           pos=(330, 0, 0), scale=256, ax=24, ay=0, sp_ax=1, sp_ay=2)]
-    return image.build_scene_v2(objs, m_g + m_f, palette=palette)
+    return image.build_scene_v2(objs, m_g + m_f)
 
 
 # ----------------------------------------------------------------------------------------------- mesh scenes
@@ -718,12 +715,7 @@ def demo_image(deck, st: dict) -> bytes:
         if name == "stage_b":
             return image.stage_b_demo_scene()
         if name == "flat_vs_gouraud":
-            ramp = int(st.get("ramp", 4))
-            palette = image.PALETTES[st.get("palette") or "ocean_16"] if ramp == 16 or st.get("palette") else None
-            if ramp == 4 and palette is not None:
-                shades = [palette[i] for i in (3, 7, 11, 15)]
-                palette = list(image.PALETTES["default"][:8]) + shades * 2
-            return flat_vs_gouraud_scene(ramp, palette)
+            return flat_vs_gouraud_scene()
         raise ValueError(f"unknown scene {name!r} (stage_b | flat_vs_gouraud)")
     registered = st.get("model") in deck.get("models", {})
     st = resolve_model(deck, st)
@@ -804,7 +796,7 @@ def golden_still(deck, s, out_png: Path):
             return save_vga_rgb(_ovl_rgb(ref["idx"], buf, cfg, display.DEFAULT_PALETTE, 6), out_png)
         import render_model
         img = demo_image(deck, st)
-        render_model.render_preview(img, (24, 0, 229), out_png, bayer2=st.get("dither2x2", False))
+        render_model.render_preview(img, (24, 0, 229), out_png)
         return out_png
     except Exception as e:                                       # noqa: BLE001
         print(f"  ({s['id']}: no golden still: {e})")
@@ -1466,7 +1458,6 @@ class Show:
         self.c.parked = False
         self.c.burst([("FB0_BASE", FB0_DEFAULT), ("FB1_BASE", FB1_DEFAULT)])
         img = demo_image(self.deck, self.st)
-        self.c.set_raster_opt(bayer2=self.opts.get("dither2x2", False), tex_jitter=self.opts.get("jitter", False))
         t = time.time()
         if self.st.get("scene"):
             self.c.upload_scene_v2(img)
@@ -1500,8 +1491,6 @@ class Show:
             self.upload_demo()
         elif kind == "scene":
             st["scene"] = arg; self.upload_demo()
-        elif kind == "reset":
-            self.show(self.cur)
         elif kind == "stage_d":
             self._stage_d_action(arg)
         elif kind == "stage_e":
@@ -1515,10 +1504,6 @@ class Show:
                 if arg in ("", "next") else arg
             self.upload_demo()
         elif kind == "ramp":
-            if st.get("scene") == "flat_vs_gouraud":
-                st["ramp"] = 4 if int(st.get("ramp", 4)) == 16 else 16
-                self.upload_demo()
-                return
             n, _, pal = arg.partition(":")
             if st.pop("scene", None):
                 st.setdefault("model", "icosphere")
@@ -1567,7 +1552,6 @@ class Show:
             try:
                 self.quiesce()
                 self.st = dict(s["demo"])
-                self.opts = {"dither2x2": self.st.get("dither2x2", False)}
                 self.upload_demo()
                 self._reveal_when_ready()
             finally:

@@ -151,9 +151,9 @@ presenter = "Ryan"
 secs = 45
 title = "Live: flat vs Gouraud"
 bullets = ["Same mesh twice, one shading bit differs"]
-demo = { scene = "flat_vs_gouraud", dither2x2 = true, ramp = 16, palette = "green_16" }
-keys = { "1" = "toggle:dither2x2", "2" = "ramp", "3" = "reset" }
-notes = "Left = Gouraud + dither, right = flat. 1 = 2x2 vs 4x4 dither, 2 = 16 or 4 shades, 3 = reset."
+demo = { scene = "flat_vs_gouraud" }
+keys = { "1" = "toggle:dither2x2", "2" = "ramp:16:ocean_16", "3" = "scene:flat_vs_gouraud" }
+notes = "Left = Gouraud + dither, right = flat. 1 = 2x2 vs 4x4 dither, 2 = 16-shade ramp, 3 = back."
 
 # ------------------------------------------------------------------ 8
 
