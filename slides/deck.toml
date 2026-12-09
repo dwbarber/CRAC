@@ -28,7 +28,8 @@ title = "Æther"
 subtitle = "A self-contained 3D GPU for TSMC 180 nm"
 lines = ["Ryan Ranjitkar  &  David Barber", "ECE574 Advanced Digital Systems Design, Fall 2026"]
 hero = "Every slide here is drawn live by Æther"
-model3d = {model = "text:ÆTHER", size = 38, spin = [1, 2], rot = [0, 0], pdf_frame = 0, box = [10, 4, 300, 92]}
+palette6 = [0, 21, 42, 63, 17, 18, 39, 59, 5, 10, 31, 47, 1, 6, 22, 27]   # grey, violet, cyan, dusk blue (Æther logo)
+model3d = { model = "assets/aether/aether_lowpoly.obj", tex = "assets/aether/aether_tex.bin", size = 135, spin = [0, 1], rot = [0, 0], pdf_frame = 0 }
 # image = "assets/incoming/wpi_logo.png"   # official PNG from WPI Marketing; not committed
 notes = "Open on the hook: this deck is not on a laptop, it comes out of our chip's VGA path (FPGA build of the tapeout RTL)."
 
@@ -260,13 +261,12 @@ notes = ""
 # ------------------------------------------------------------------ 15
 
 [[slide]]
-id = "summary"
+id = "questions"
 section = "Summary"
 presenter = "Ryan"
 secs = 35
-title = "Summary"
-hero = "Thanks! Questions?"
+title = "Any questions?"
 bullets = []
-ramps = ["grey", "red", "gold", "green"]
-model3d = { model = "croc", spin = [1, 2], rot = [16, 0] }
-layout = "stack"
+palette6 = [0, 21, 42, 63, 17, 18, 39, 59, 5, 10, 31, 47, 1, 6, 22, 27]
+model3d = { model = "assets/aether/aether_lowpoly.obj", tex = "assets/aether/aether_tex.bin", size = 140, spin = [0, 1], rot = [0, 0], pdf_frame = 0 }
+notes = "Summary, if asked:\nFull pipeline running on FPGA from the tapeout RTL.\nStages A-C verified live on Basys 3, no on-chip CPU.\nStage A layout closes at 80 MHz (typical corner).\nNext: DRC clean-up, slow-corner timing, Calibre DRC/LVS."
