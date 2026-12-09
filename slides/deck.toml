@@ -29,7 +29,7 @@ subtitle = "A self-contained 3D GPU for TSMC 180 nm"
 lines = ["Ryan Ranjitkar  &  David Barber", "ECE574 Advanced Digital Systems Design, Fall 2026"]
 hero = "Every slide here is drawn live by Æther"
 palette6 = [0, 21, 42, 63, 17, 18, 39, 59, 5, 10, 31, 47, 1, 6, 22, 27]   # grey, violet, cyan, dusk blue (Æther logo)
-model3d = { model = "assets/aether/aether_lowpoly.obj", tex = "assets/aether/aether_tex.bin", size = 135, spin = [0, 1], rot = [0, 0], pdf_frame = 0 }
+model3d = { model = "assets/aether/aether_lowpoly.obj", tex = "assets/aether/aether_tex.bin", size = 135, box = [0, 0, 320, 98], spin = [0, 1], rot = [0, 0], pdf_frame = 0 }   # box to the screen edges: the turning word stays inside over a full turn
 # image = "assets/incoming/wpi_logo.png"   # official PNG from WPI Marketing; not committed
 notes = "Open on the hook: this deck is not on a laptop, it comes out of our chip's VGA path (FPGA build of the tapeout RTL)."
 
@@ -54,7 +54,7 @@ section = "Architecture"
 presenter = "David"
 secs = 70
 title = "Architecture"
-image = "assets/incoming/block_diagram.png"   # export CRAC.drawio, keep labels big
+image = "assets/aether_arch.png"   # Aether.drawio export (ours, committed)
 layout = "split"
 split = 0.37
 bullets = []
@@ -203,14 +203,16 @@ presenter = "David"
 secs = 80
 title = "Design optimizations"
 layout = "stack"
-bullets = ["Bandwidth is the budget: every change traded logic for fewer PSRAM clocks"]
+bullets = ["Bandwidth is the budget: every change trades logic for fewer PSRAM clocks"]
+table_emph = true   # first column in the accent color
 table = [
-  ["Change", "Effect"],
-  ["Row bursts, not 4-px loop", "2.96M -> 1.19M clk/frame [model]"],
-  ["2x scaler at scanout", "4x less FB memory and fill"],
-  ["Shared mult/div (geometry)", "TODO kGE saved [synth]"],
-  ["Croc CPU removed", "TODO kGE saved [synth]"],
-  ["1-D texture line cache", "10.35 -> 8.15 fps, reverted [FPGA]"],
+  ["Optimization", "Payoff"],
+  ["Sine lookup table", "No trig hardware"],
+  ["Back-face culling", "Fewer triangles drawn"],
+  ["Early-Z + skip-Z-clear", "Less depth traffic"],
+  ["Row bursts", "Sized to PSRAM limits"],
+  ["4 bpp palette", "Gouraud with no extra framebuffer"],
+  ["2x scaler at scanout", "Render 320x240, show 640x480"],
 ]
 notes = "Sine lookup table: rotation reads a small table, so there is no trig hardware.\nBack-face culling: triangles facing away are dropped before rasterizing. That roughly halves the triangles drawn and cuts memory traffic.\nEarly-Z + skip-Z-clear: depth is checked before any color write, so hidden pixels never reach memory. The Z buffer also isn't cleared every frame.\nRow bursts: pixels go to PSRAM in row-long bursts. Each burst is capped to the PSRAM's limit on how long chip-select can stay low (8 µs), so transfers are as long as is safe.\n4 bpp palette: a 16-color palette holds the shading ramps. Lighting and dither therefore add no framebuffer storage or traffic.\n2× scaler: a 640×480 framebuffer would cost 4× the memory and traffic, so we render small and scale at scanout."
 
@@ -256,6 +258,8 @@ secs = 60
 title = "Related work"
 layout = "stack"
 bullets = ["Tiny GPU (Matt Pongason)", "Tiny GPU (Adam Maj)", "Vortex GPU", "raster-gpu", "QSPI Controller (Thank you hubert)", "TIny Tapeout PMOD Guide"]
+ramps = ["grey", "red", "gold", "green"]   # the croc texture uses these ramp slots
+model3d = { model = "assets/croc/croc_lowpoly.obj", tex = "assets/croc/croc_tex.bin", color = "green", size = 54, box = [120, 134, 200, 93], spin = [0, 2], rot = [-16, 0] }
 notes = ""
 
 # ------------------------------------------------------------------ 15
@@ -268,5 +272,5 @@ secs = 35
 title = "Any questions?"
 bullets = []
 palette6 = [0, 21, 42, 63, 17, 18, 39, 59, 5, 10, 31, 47, 1, 6, 22, 27]
-model3d = { model = "assets/aether/aether_lowpoly.obj", tex = "assets/aether/aether_tex.bin", size = 140, spin = [0, 1], rot = [0, 0], pdf_frame = 0 }
+model3d = { model = "assets/aether/aether_lowpoly.obj", tex = "assets/aether/aether_tex.bin", size = 140, box = [0, 27, 320, 200], spin = [0, 1], rot = [0, 0], pdf_frame = 0 }
 notes = "Summary, if asked:\nFull pipeline running on FPGA from the tapeout RTL.\nStages A-C verified live on Basys 3, no on-chip CPU.\nStage A layout closes at 80 MHz (typical corner).\nNext: DRC clean-up, slow-corner timing, Calibre DRC/LVS."

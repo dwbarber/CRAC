@@ -261,7 +261,7 @@ def draw_bullets(p, items, box, sizes=(13, 12, 11, 10)):
     return y
 
 
-def draw_table(p, rows, box):
+def draw_table(p, rows, box, emph=False):
     x0, y0, x1, y1 = box
     rows = [[str(c) for c in r] for r in rows]
     ncol = max(len(r) for r in rows)
@@ -282,6 +282,8 @@ def draw_table(p, rows, box):
         x = x0
         for c, cell in enumerate(r):
             col = "text" if (i == 0 or c == 0) else ("accent" if "TODO" in cell else "text")
+            if emph and i > 0 and c == 0:
+                col = "accent"
             p.text(x + 4, y + rh / 2, cell, size, col, bold=(i == 0), anchor="lm")
             x += widths[c]
         y += rh
@@ -345,13 +347,6 @@ def draw_slide(deck, fonts, idx, scale=1, aa=False, chip_bits=2, still=None):
             y0 += 21
         y0 += 4
     visual = None
-    if s.get("hybrid"):
-        bx = model_box(s)
-        if s["bullets"]:
-            draw_bullets(p, s["bullets"], (x0, y0, bx[0] - 6, y1))
-        if still is not None:
-            paste_still_box(p, still, bx)
-        return p
     if s["kind"] == "demo":
         visual = ("still", still)
     elif s.get("image"):
@@ -360,6 +355,37 @@ def draw_slide(deck, fonts, idx, scale=1, aa=False, chip_bits=2, still=None):
         visual = ("table", s["table"])
     elif s.get("bars"):
         visual = ("bars", s["bars"])
+    if s.get("hybrid"):
+        # The model box is repainted by the chip every frame: keep everything else out of it.
+        bx = model_box(s)
+        if bx[1] > y0 + 8:
+            # Box sits low (e.g. bottom-right corner): bullets + visual full width above it, stacked.
+            ay1 = bx[1] - 4
+            if visual and visual[0] != "still":
+                if s["bullets"]:
+                    need = min(bullets_height(p, s["bullets"], 12, x1 - x0), (ay1 - y0) * 0.5)
+                    yb = draw_bullets(p, s["bullets"], (x0, y0, x1, y0 + need), sizes=(12, 11, 10))
+                    vbox = (x0, yb + 4, x1, ay1)
+                else:
+                    vbox = (x0, y0, x1, ay1)
+                draw_visual(p, visual, vbox, chip_bits, bool(s.get("table_emph")))
+            elif s["bullets"]:
+                draw_bullets(p, s["bullets"], (x0, y0, x1, ay1))
+        else:
+            if visual and visual[0] != "still":
+                ax1 = bx[0] - 6
+                if s["bullets"]:
+                    need = min(bullets_height(p, s["bullets"], 12, ax1 - x0), (y1 - y0) * 0.5)
+                    yb = draw_bullets(p, s["bullets"], (x0, y0, ax1, y0 + need), sizes=(12, 11, 10))
+                    vbox = (x0, yb + 4, ax1, y1)
+                else:
+                    vbox = (x0, y0, ax1, y1)
+                draw_visual(p, visual, vbox, chip_bits, bool(s.get("table_emph")))
+            elif s["bullets"]:
+                draw_bullets(p, s["bullets"], (x0, y0, bx[0] - 6, y1))
+        if still is not None:
+            paste_still_box(p, still, bx)
+        return p
     if s.get("box") and visual and visual[0] == "image":
         bx = s["box"]
         draw_bullets(p, s["bullets"], (x0, y0, x1, y1))
@@ -379,9 +405,14 @@ def draw_slide(deck, fonts, idx, scale=1, aa=False, chip_bits=2, still=None):
         need = min(bullets_height(p, s["bullets"], 12, x1 - x0), (y1 - y0) * 0.5)
         yb = draw_bullets(p, s["bullets"], (x0, y0, x1, y0 + need), sizes=(12, 11, 10))
         vbox = (x0, yb + 4, x1, y1)
+    draw_visual(p, visual, vbox, chip_bits, bool(s.get("table_emph")))
+    return p
+
+
+def draw_visual(p, visual, vbox, chip_bits, emph=False):
     kind, val = visual
     if kind == "table":
-        draw_table(p, val, vbox)
+        draw_table(p, val, vbox, emph)
     elif kind == "bars":
         draw_bars(p, val, vbox)
     elif kind == "image":
