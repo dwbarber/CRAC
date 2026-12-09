@@ -638,7 +638,7 @@ def mesh_scene(deck, m, codes, names, box, backdrop):
     if saturn:
         planet = image.parse(image.saturn_image())
         models = planet["payload"]
-        flags = geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_GOURAUD
+        flags = geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_GOURAUD | (geom.OBJ_FLAG_PAD if m.get("pad") else 0)
         if any(spin):
             flags |= geom.OBJ_FLAG_SPIN
         objs.append(geom.ObjEntry(model_base=base, ntri=planet["ntri"], flags=flags, pos=pos,
@@ -656,6 +656,8 @@ def mesh_scene(deck, m, codes, names, box, backdrop):
                 pb = int(ramp)
             rl2, g_on, d_on = 1, not flat, bool(m.get("dither", not flat))
         flags = geom.OBJ_FLAG_VISIBLE | (geom.OBJ_FLAG_SPIN if any(spin) else 0) | (geom.OBJ_FLAG_GOURAUD if g_on else 0)
+        if m.get("pad"):
+            flags |= geom.OBJ_FLAG_PAD                   # buttons / switches turn it (live demo slides)
         tex_slot = 0
         if uvs is not None:
             mb = image.model_bytes_uv(mesh, uvs, 1.0, pal_base=0, gouraud=not flat, dither=False, shader=True,
@@ -722,6 +724,12 @@ def demo_image(deck, st: dict) -> bytes:
             palette = image.PALETTES[st.get("palette") or "ocean_16"] if ramp == 16 else None
             return flat_vs_gouraud_scene(ramp, palette)
         raise ValueError(f"unknown scene {name!r} (stage_b | flat_vs_gouraud)")
+    if st.get("models"):                              # several models side by side, full screen
+        names = st.get("ramps", DEFAULT_RAMPS)
+        codes = [int(c) for c in st["palette6"]] if st.get("palette6") else \
+            [(r << 4) | (g << 2) | b for n in names for r, g, b in RAMPS[n]]
+        ms = [{**({"pad": True} if st.get("pad") else {}), **mm} for mm in st["models"]]
+        return arranged_scene(deck, ms, codes, names, backdrop=False)
     registered = st.get("model") in deck.get("models", {})
     st = resolve_model(deck, st)
     model = st.get("model", "torus")
@@ -866,13 +874,13 @@ def chip_index(deck, fonts, i, bits):
     return to_index(draw_slide(deck, fonts, i, 1, False, bits), bits)
 
 
-def arranged_scene(deck, models, codes, names):
+def arranged_scene(deck, models, codes, names, backdrop=True):
     """Join independently framed models into one object table and shared palette."""
     from cracmodel import image
     objects, payload, textures = [], bytearray(), bytearray()
     for model in models:
         x, y, w, h = model["box"]
-        scene = image.parse(mesh_scene(deck, model, codes, names, (x, y, x + w, y + h), backdrop=True))
+        scene = image.parse(mesh_scene(deck, model, codes, names, (x, y, x + w, y + h), backdrop=backdrop))
         for obj in scene["objs"]:
             obj.model_base += len(payload)
             obj.tex_base_u16 += len(textures) >> 7
@@ -1471,9 +1479,10 @@ class Show:
         t = time.time()
         if self.st.get("scene"):
             self.c.upload_scene_v2(img)
-            self.c.wr("GEOM_CTRL", 0x3)          # full-screen demo: spin + pad (zoom is safe here)
         else:
             self.c.upload_image(img, spin_en=self.st.get("spin", True))
+        # full-screen demo: spin + pad (zoom and turning are safe: the whole frame is redrawn)
+        self.c.wr("GEOM_CTRL", 0x2 | int(bool(self.st.get("spin", True))))
         if self.st.get("pal12"):
             self.c.write_palette_12(display.PALETTES_444[self.st["pal12"]])
         else:

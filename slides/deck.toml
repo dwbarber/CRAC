@@ -348,22 +348,24 @@ notes = ""
 # ------------------------------------------------------------------ 15
 
 
+# ---- Gallery: full-screen live demos (buttons/switches turn and zoom every model, like the donut and
+# ---- 4-object slides). Key 1 = spin on/off, 2 = soft horizontal upscale.
 [[slide]]
 id = "gallery"
 section = "Gallery"
 presenter = "David"
 secs = 25
 title = "Gallery: drawn by Æther"
-ramps = ["grey", "gold", "blue", "red"]   # goat texture: slots 0 + 3; Saturn: slots 0-2
-[slide.model3d]
-box = [0, 29, 320, 211]
-pdf_frame = 0
+keys = { "1" = "spin", "2" = "toggle:softh" }
+notes = "Live: btnU/btnD zoom, switches turn the model. 1 = spin on/off, 2 = soft-H."
+[slide.demo]
 models = [
-    { model = "goat", size = 74, box = [6, 34, 187, 193], spin = [0, 1], rot = [-8, 63] },
-    { model = "teapot", color = "grey", size = 40, box = [200, 34, 114, 91], spin = [0, 1], rot = [12, 18] },
-    { model = "saturn", size = 39, box = [200, 134, 114, 91], spin = [0, 2], rot = [8, 16] },
+    { model = "goat", size = 84, box = [6, 6, 187, 220], spin = [0, 1], rot = [-8, 63] },
+    { model = "teapot", color = "grey", size = 45, box = [200, 6, 114, 104], spin = [0, 1], rot = [12, 18] },
+    { model = "saturn", size = 44, box = [200, 119, 114, 104], spin = [0, 2], rot = [8, 16] },
 ]
-
+ramps = ["grey", "gold", "blue", "red"]
+pad = true
 
 [[slide]]
 id = "gallery_2"
@@ -371,17 +373,17 @@ section = "Gallery"
 presenter = "David"
 secs = 25
 title = "Gallery: drawn by Æther"
-ramps = ["grey", "cream", "red", "blue"]   # names for the slots below (Gompei texture v2 palette)
-palette6 = [0, 21, 42, 63, 20, 41, 62, 63, 16, 32, 48, 53, 1, 6, 22, 27]
-[slide.model3d]
-box = [0, 29, 320, 211]
-pdf_frame = 0
+keys = { "1" = "spin", "2" = "toggle:softh" }
+notes = "Live: btnU/btnD zoom, switches turn the model. 1 = spin on/off, 2 = soft-H."
+[slide.demo]
 models = [
-    { model = "gompei", size = 74, box = [6, 34, 187, 193], spin = [0, 1], rot = [0, 0] },
-    { model = "torus_knot", color = "red", size = 40, box = [200, 34, 114, 91], spin = [1, 2], rot = [32, 0] },
-    { model = "starfighter", color = "blue", flat = true, size = 40, box = [200, 134, 114, 91], spin = [0, 2], rot = [32, 48] },
+    { model = "gompei", size = 84, box = [6, 6, 187, 220], spin = [0, 1], rot = [0, 0] },
+    { model = "torus_knot", color = "red", size = 45, box = [200, 6, 114, 104], spin = [1, 2], rot = [32, 0] },
+    { model = "starfighter", color = "blue", flat = true, size = 45, box = [200, 119, 114, 104], spin = [0, 2], rot = [32, 48] },
 ]
-
+ramps = ["grey", "cream", "red", "blue"]
+palette6 = [0, 21, 42, 63, 20, 41, 62, 63, 16, 32, 48, 53, 1, 6, 22, 27]
+pad = true
 
 [[slide]]
 id = "gallery_goat"
@@ -389,9 +391,14 @@ section = "Gallery"
 presenter = "David"
 secs = 10
 title = "Gallery: Goat (textured)"
+keys = { "1" = "spin", "2" = "toggle:softh" }
+notes = "Live: btnU/btnD zoom, switches turn the model. 1 = spin on/off, 2 = soft-H."
+[slide.demo]
+model = "goat"
+rot = [-8, 63]
+spin = [0, 1]
 ramps = ["grey", "gold", "blue", "red"]
-model3d = { model = "goat", box = [0, 29, 320, 211], rot = [-8, 63], spin = [0, 1], pdf_frame = 0 }
-
+pad = true
 
 [[slide]]
 id = "gallery_gompei"
@@ -399,9 +406,14 @@ section = "Gallery"
 presenter = "David"
 secs = 10
 title = "Gallery: Gompei (textured)"
+keys = { "1" = "spin", "2" = "toggle:softh" }
+notes = "Live: btnU/btnD zoom, switches turn the model. 1 = spin on/off, 2 = soft-H."
+[slide.demo]
+model = "gompei"
+rot = [0, 0]
+spin = [0, 1]
 palette6 = [0, 21, 42, 63, 20, 41, 62, 63, 16, 32, 48, 53, 1, 6, 22, 27]
-model3d = { model = "gompei", box = [0, 29, 320, 211], rot = [0, 0], spin = [0, 1], pdf_frame = 0 }
-
+pad = true
 
 [[slide]]
 id = "gallery_teapot"
@@ -409,9 +421,15 @@ section = "Gallery"
 presenter = "David"
 secs = 10
 title = "Gallery: Teapot"
+keys = { "1" = "spin", "2" = "toggle:softh" }
+notes = "Live: btnU/btnD zoom, switches turn the model. 1 = spin on/off, 2 = soft-H."
+[slide.demo]
+model = "teapot"
+color = "gold"
+rot = [16, 0]
+spin = [0, 1]
 ramps = ["grey", "red", "gold", "blue"]
-model3d = { model = "teapot", box = [0, 29, 320, 211], color = "gold", rot = [16, 0], spin = [0, 1], pdf_frame = 0 }
-
+pad = true
 
 [[slide]]
 id = "gallery_torus_knot"
@@ -419,9 +437,15 @@ section = "Gallery"
 presenter = "David"
 secs = 10
 title = "Gallery: Torus knot"
+keys = { "1" = "spin", "2" = "toggle:softh" }
+notes = "Live: btnU/btnD zoom, switches turn the model. 1 = spin on/off, 2 = soft-H."
+[slide.demo]
+model = "torus_knot"
+color = "red"
+rot = [32, 0]
+spin = [1, 2]
 ramps = ["grey", "red", "gold", "blue"]
-model3d = { model = "torus_knot", box = [0, 29, 320, 211], color = "red", rot = [32, 0], spin = [1, 2], pdf_frame = 0 }
-
+pad = true
 
 [[slide]]
 id = "gallery_starfighter"
@@ -429,9 +453,16 @@ section = "Gallery"
 presenter = "David"
 secs = 10
 title = "Gallery: Starfighter"
+keys = { "1" = "spin", "2" = "toggle:softh" }
+notes = "Live: btnU/btnD zoom, switches turn the model. 1 = spin on/off, 2 = soft-H."
+[slide.demo]
+model = "starfighter"
+color = "blue"
+flat = true
+rot = [32, 48]
+spin = [1, 2]
 ramps = ["grey", "red", "gold", "blue"]
-model3d = { model = "starfighter", box = [0, 29, 320, 211], color = "blue", flat = true, rot = [32, 48], spin = [1, 2], pdf_frame = 0 }
-
+pad = true
 
 [[slide]]
 id = "gallery_robot"
@@ -439,9 +470,16 @@ section = "Gallery"
 presenter = "David"
 secs = 10
 title = "Gallery: Low-poly robot"
+keys = { "1" = "spin", "2" = "toggle:softh" }
+notes = "Live: btnU/btnD zoom, switches turn the model. 1 = spin on/off, 2 = soft-H."
+[slide.demo]
+model = "robot"
+color = "blue"
+flat = true
+rot = [8, 0]
+spin = [0, 1]
 ramps = ["grey", "red", "gold", "blue"]
-model3d = { model = "robot", box = [0, 29, 320, 211], color = "blue", flat = true, rot = [8, 0], spin = [0, 1], pdf_frame = 0 }
-
+pad = true
 
 [[slide]]
 id = "gallery_crate"
@@ -449,10 +487,14 @@ section = "Gallery"
 presenter = "David"
 secs = 10
 title = "Gallery: Textured crate"
+keys = { "1" = "spin", "2" = "toggle:softh" }
+notes = "Live: btnU/btnD zoom, switches turn the model. 1 = spin on/off, 2 = soft-H."
+[slide.demo]
+model = "crate"
+rot = [24, 32]
+spin = [1, 2]
 ramps = ["grey", "red", "gold", "blue"]
-model3d = { model = "crate", box = [0, 29, 320, 211], rot = [24, 32], spin = [1, 2], pdf_frame = 0 }
-
-
+pad = true
 
 [[slide]]
 id = "gallery_people"
@@ -460,15 +502,16 @@ section = "Gallery"
 presenter = "David"
 secs = 15
 title = "Gallery: Ryan & David"
-ramps = ["grey", "red", "gold", "blue"]   # slot names only; colours come from palette6 (people texture palette)
-palette6 = [0, 0, 21, 63, 16, 37, 57, 58, 0, 16, 20, 36, 20, 40, 60, 61]
-[slide.model3d]
-box = [0, 29, 320, 211]
-pdf_frame = 0
+keys = { "1" = "spin", "2" = "toggle:softh" }
+notes = "Live: btnU/btnD zoom, switches turn the model. 1 = spin on/off, 2 = soft-H."
+[slide.demo]
 models = [
-    { model = "assets/people/hoodie/hoodie.obj", tex = "assets/people/hoodie/hoodie_tex.bin", color = "grey", size = 102, box = [4, 32, 154, 205], spin = [0, 0], rot = [0, 0] },
-    { model = "assets/people/quarterzip/quarterzip.obj", tex = "assets/people/quarterzip/quarterzip_tex.bin", color = "grey", size = 102, box = [162, 32, 154, 205], spin = [0, 0], rot = [0, 0] },
+    { model = "assets/people/hoodie/hoodie.obj", tex = "assets/people/hoodie/hoodie_tex.bin", color = "grey", size = 116, box = [4, 3, 154, 233], spin = [0, 0], rot = [0, 0] },
+    { model = "assets/people/quarterzip/quarterzip.obj", tex = "assets/people/quarterzip/quarterzip_tex.bin", color = "grey", size = 116, box = [162, 3, 154, 233], spin = [0, 0], rot = [0, 0] },
 ]
+ramps = ["grey", "red", "gold", "blue"]
+palette6 = [0, 0, 21, 63, 16, 37, 57, 58, 0, 16, 20, 36, 20, 40, 60, 61]
+pad = true
 
 [[slide]]
 id = "questions"
