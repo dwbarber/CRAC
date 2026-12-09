@@ -13,7 +13,7 @@ module top_gpu #(
   parameter int STAGE      = 0,         // crac_pkg::STAGE_* profile; make bit TOP=top_gpu STAGE=3
   parameter bit SLIDES_EN  = 1'b0,      // standalone button-driven slide sequencer (off = original top)
   parameter string SLIDE_ROM = "slide_rom.mem",
-  parameter int SLIDE_ROM_AW = 12        // must match slides/standalone.py ROM_AW (tb/slide_seq checks)
+  parameter int SLIDE_ROM_AW = 13        // must match slides/standalone.py ROM_AW (tb/slide_seq checks)
 ) (
   input  wire logic       clk,
   input  wire logic       btnC, btnU, btnD, btnL, btnR,

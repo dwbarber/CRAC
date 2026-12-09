@@ -43,7 +43,7 @@ RAMA = 0x1000000
 FLASH_BASE = 0x80_0000          # 8 MB into the 16 MB W25Q128: far above any boot image
 SLOT = 0x1_0000                 # 64 KiB per slide (one flash block); 61,440 B used
 FLASH_END = 0x100_0000
-ROM_AW = 12
+ROM_AW = 13
 ROM_FILE = REPO / "build" / "slides" / "slide_rom.mem"
 END_REC = RAMA + 0x80000        # 16 B OP_END_FRAME record the feeder sees while draining
 
