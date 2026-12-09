@@ -24,15 +24,16 @@ id = "title"
 kind = "title"
 presenter = "Ryan"
 secs = 25
-title = "Æther (CRAC): Croc Rasterizer Accelerator Chip"
+title = "Æther"
 subtitle = "A self-contained 3D GPU for TSMC 180 nm"
 lines = ["Ryan Ranjitkar  &  David Barber", "ECE574 Advanced Digital Systems Design, Fall 2026"]
 hero = "Every slide here is drawn live by Æther"
-model3d = { model = "text:ÆTHER", size = 38, spin = [1, 2], rot = [0, 0], pdf_frame = 0 }
+model3d = {model = "text:ÆTHER", size = 38, spin = [1, 2], rot = [0, 0], pdf_frame = 0, box = [10, 4, 300, 92]}
 # image = "assets/incoming/wpi_logo.png"   # official PNG from WPI Marketing; not committed
 notes = "Open on the hook: this deck is not on a laptop, it comes out of our chip's VGA path (FPGA build of the tapeout RTL)."
 
 # ------------------------------------------------------------------ 2
+
 [[slide]]
 id = "objectives"
 section = "Objectives"
@@ -40,54 +41,38 @@ presenter = "Ryan"
 secs = 60
 title = "Design objectives and constraints"
 split = 0.62
-bullets = [
-  "Real-time 3D on a 2x2 mm 180 nm die, no host CPU",
-  "- Boots from QSPI flash, VGA 640x480 @ 60 Hz",
-  "One 4-bit QSPI link shared by scanout, raster, geometry, textures",
-  "Fit the die first, then frame rate (>= 20 fps at ~500 tris)",
-  "Croc CPU replaced by fixed-function hardware (instructor OK)",
-]
+bullets = ["Self-contained 3D rasterizer chip, TSMC 180 nm, 2 mm × 2 mm die", "Real-time Rendering", "- 320×240 4 bpp, scaled 2× to VGA 640×480 @ 60 Hz", "off-chip QSPI flash and PSRAM, so there's no on-chip memory", "QSPI bandwidth and PSRAM timing limits"]
 model3d = { model = "chip", rot = [28, 0], spin = [1, 2] }
 notes = "Say why bandwidth, not logic, is the limiting resource."
 
 # ------------------------------------------------------------------ 3
+
 [[slide]]
 id = "architecture"
 section = "Architecture"
-presenter = "Ryan"
+presenter = "David"
 secs = 70
 title = "Architecture"
 image = "assets/incoming/block_diagram.png"   # export CRAC.drawio, keep labels big
 layout = "split"
-split = 0.42
-bullets = [
-  "Boot FSM",
-  "Object walker + geometry",
-  "Rasterizer + pixel shader",
-  "Texture fetch",
-  "psram_ctrl: 5-port arbiter, QPI PHY",
-  "Scanout, 2x scaler, palette",
-]
+split = 0.37
+bullets = []
 notes = "Walk the diagram left to right: memory in, triangles through, pixels out."
 
 # ------------------------------------------------------------------ 4
+
 [[slide]]
 id = "geometry"
 section = "Architecture"
 presenter = "David"
 secs = 60
 title = "Boot and geometry engine"
-bullets = [
-  "Boot FSM: 150 us wait, PSRAM reset, QPI mode, copy model from flash",
-  "Object walker: double-buffered table, up to 16 objects",
-  "Geometry: rotate (sine LUT), MVP + perspective divide",
-  "- Back-face cull, per-vertex N.L lighting",
-  "One multiplier and one divider, time-multiplexed",
-]
+bullets = ["Boot FSM: PSRAM reset, copy model from flash", "Object walker: double-buffered table, up to 16 objects", "Geometry: rotate, MVP + perspective divide", "- Back-face cull, per-vertex N.L lighting"]
 model3d = { model = "../assets/models/suzanne.obj", smooth8 = true, dither = false, soft_h = true, spin = [1, 2], rot = [0, 128] }
-notes = "Partner's blocks. Mention the shared multiplier as the area trade-off."
+notes = "Boot FSM\n\nNo CPU, so a state machine does power-on setup.\nWaits for PSRAM power-up, resets it, switches it to quad mode.\nCopies the model from flash into PSRAM and loads the object registers.\nAfter this the chip runs on its own.\n\nObject walker\n\nStage B: a scene can hold up to 16 objects, not just one.\nEach is a 32-byte table entry (model, position, scale, spin, color, texture).\nWalker feeds them to geometry one by one; only the last ends the frame.\nDouble-buffered: software edits one table while hardware reads the other. The swap happens at vsync, so no tearing.\n\nGeometry: rotate, MVP + perspective divide\n\nRotation uses a sine lookup table, so there is no trig hardware.\nThe MVP matrix puts vertices in camera space; the perspective divide shrinks far objects.\nOutput is screen coordinates plus depth, all in fixed point to match the golden model.\n\nBack-face cull, per-vertex N·L lighting\n\nCulling drops triangles facing away, which cuts the triangle count and memory traffic.\nN·L gives a brightness at each vertex.\nThe rasterizer interpolates it (Gouraud), so shading is smooth with no extra framebuffer traffic."
 
 # ------------------------------------------------------------------ 5
+
 [[slide]]
 id = "demo_geometry"
 section = "Live"
@@ -100,22 +85,19 @@ keys = { "1" = "model:torus", "2" = "model:combo", "3" = "model:saturn", "4" = "
 notes = "Press 5 for 16-shade smooth Suzanne, s to cycle fog / wave / pattern / zbands. Don't spend more than 50 s here."
 
 # ------------------------------------------------------------------ 6
+
 [[slide]]
 id = "raster"
 section = "Architecture"
 presenter = "Ryan"
 secs = 60
 title = "Rasterizer and shading"
-bullets = [
-  "Edge functions + bounding box; row walker tests covered pixels only",
-  "Interpolates Z and intensity; early-Z test",
-  "Gouraud ramps + Bayer dither into a 16-color palette",
-  "- No extra framebuffer traffic: still 4 bits per pixel",
-  "16-pixel span buffer -> PSRAM row bursts",
-]
+bullets = ["Edge functions + bounding box; row walker tests covered pixels only", "Interpolates Z and intensity; early-Z test", "Gouraud shading + Bayer dither", "16-pixel span buffer -> PSRAM row bursts"]
 model3d = { model = "torus", color = "red", spin = [1, 3] }
 
 # ------------------------------------------------------------------ 7
+notes = "Edge functions + bounding box; row walker tests covered pixels only\n\nSetup computes the triangle's edge functions and bounding box.\nThe walker goes row by row and checks the edge test first.\nOnly covered pixels touch memory, so empty bounding-box area costs no traffic.\n\nInterpolates Z and intensity; early-Z test\n\nDepth (Z) and brightness are interpolated across the triangle.\nEarly-Z compares depth before any color is written.\nHidden pixels are rejected without a color write, which saves bandwidth.\n\nGouraud ramps + Bayer dither into a 16-color palette\n\nInterpolated brightness picks a shade within a color ramp.\nA 4×4 Bayer dither hides the banding from so few shades.\nThe 16-entry palette holds, for example, 4 ramps of 4 shades.\nNo extra framebuffer traffic: still 4 bits per pixel.\n\n16-pixel span buffer → PSRAM row bursts\n\nPixels collect in a small buffer, 16 at a time.\nThey're written as one burst along a row, not pixel by pixel.\nBursts amortize the QSPI command overhead and stay within the PSRAM's CE# time limit (tCEM)."
+
 [[slide]]
 id = "demo_shading"
 section = "Live"
@@ -128,6 +110,7 @@ keys = { "1" = "toggle:dither2x2", "2" = "ramp:16:ocean_16", "3" = "scene:flat_v
 notes = "Left = Gouraud + dither, right = flat. 1 = 2x2 vs 4x4 dither, 2 = 16-shade ramp, 3 = back."
 
 # ------------------------------------------------------------------ 8
+
 [[slide]]
 id = "demo_textures"
 section = "Live"
@@ -140,23 +123,7 @@ keys = { "1" = "toggle:jitter", "2" = "toggle:scanlines", "3" = "toggle:softh" }
 notes = "1 = dithered texture sampling, 2 = scanlines, 3 = soft horizontal upscale (FPGA RGB444 build)."
 
 # ------------------------------------------------------------------ Stage overview (before the Stage C demo)
-[[slide]]
-id = "stages"
-section = "Architecture"
-presenter = "Ryan"
-secs = 30
-title = "Chip iterations: Stages A-C"
-layout = "stack"
-bullets = ["Each stage adds hardware to the last; all verified live on Basys 3", "Fixed-function only: no on-chip CPU"]
-table = [
-  ["Stage", "Adds (hardware)", "Area"],
-  ["A", "Raster, Z, geometry, shader, boot, VGA", "Graphics"],
-  ["B", "4 bpp textures, 16-object table", "Graphics"],
-  ["C", "Tiled tex cache, mipmaps, screen-door", "Graphics"],
-]
-notes = "We stop at Stage C. Later stages (command processor, compute, ray tracing) were prototyped in RTL but are out of scope for this chip."
 
-# ------------------------------------------------------------------ Stage C live demo
 [[slide]]
 id = "demo_stage_c"
 section = "Live"
@@ -204,39 +171,30 @@ notes = "1=soft-H, 2=4x4 tiled cache, 3=screendoor, 4=mipmaps, 5=UV scroll."
 # notes = "Loads fast 160x120 preview (~3.5 s); 1=full 320x240 (~17 s), 2/3=orbit camera, 4=toggle 2bpp HUD."
 
 # ------------------------------------------------------------------ 9
+
 [[slide]]
 id = "memory"
 section = "Architecture"
 presenter = "David"
 secs = 60
 title = "Memory system and display path"
-bullets = [
-  "APS6404L QSPI PSRAM; arbiter serves scanout first",
-  "Scanout takes 55 % of the link at SCK 25 MHz, 23 % at 50 MHz [model]",
-  "Burst caps keep CS low < 8 us (tCEM)",
-  "320x240 4 bpp, double-buffered, 8-bit Z; 2x scaler at scanout",
-]
+bullets = ["Off-chip QSPI PSRAM holds everything:  framebuffers, Z buffer, models, textures", "Arbiter gives the display priority so nothing ever goes blank", "Bursts are sized to the PSRAM's timing limit", "A 2× scaler at scanout gives VGA 640×480"]
 model3d = { model = "psram", spin = [1, 2] }
-notes = "Scaling at scanout instead of a 640x480 buffer saves 4x memory and fill."
+notes = "Memory is the bottleneck of the whole chip, so the design is built around the one shared QSPI link.\nScanout has to be fed continuously or the screen glitches, so it gets top priority. The renderer uses what's left.\nAt 25 MHz, scanout alone takes about 55% of the link, and about 23% at 50 MHz [model].\nThe PSRAM only allows the chip-select to stay low for a limited time (under 8 µs). The controller therefore splits long transfers into bursts that respect this.\nThe framebuffer is 320×240 at 4 bits per pixel, double-buffered so we draw one frame while showing the other. A small 8-bit Z buffer handles depth.\nRendering at 320×240 and scaling 2× at scanout costs a few gates. A 640×480 framebuffer would cost 4× the memory and traffic."
 
 # ------------------------------------------------------------------ 10
+
 [[slide]]
 id = "verification"
 section = "Verification"
-presenter = "David"
+presenter = "Ryan"
 secs = 80
 title = "Verification strategy"
-bullets = [
-  "Python golden model (cracmodel), bit-exact with the RTL",
-  "cocotb benches per block: TODO N tests (pytest --collect-only)",
-  "Frame-level: every scene rendered in RTL sim vs golden (framecheck-all)",
-  "APS6404L PSRAM model + chip-level pad sim + gate-level sim",
-  "FPGA: PRBS memory soak, SCK x sample-delay sweep, underrun counter",
-  "Coverage: TODO (line/toggle numbers or what you measured)",
-]
-notes = "Graded on completeness: say how you decided you had enough tests."
+bullets = ["Unit testbenches on cocotb", "APS6404L timing model checks the QSPI controller", "Edge cases: thin and off-screen triangles, Z ties, UV wraparound", "Tested on teh Real Basys3: This slideshow is hopefully working...?"]
+notes = "Unit testbenches in cocotb cover each block alone: the memory controller, the rasterizer, scanout. Verilator runs the whole chip with fake memories.\nThe PSRAM model enforces the real chip's timing rules. If our controller violates one, the test fails.\nAssertions catch problems automatically. The big one is a scanout underrun, which would make the screen glitch.\nEdge-case tests target the usual rasterizer failures: very thin or off-screen triangles, depth ties, and texture coordinates wrapping around.\nWe then run the same design on the Basys 3 with the real PSRAM and flash. VGA gives a visual check: if something's wrong, you can see it on screen.\nResult: 122 tests pass in simulation. On hardware it runs at 15.6–20.6 fps with zero underruns [measured]."
 
 # ------------------------------------------------------------------ 11
+
 [[slide]]
 id = "optimizations"
 section = "Optimizations"
@@ -253,9 +211,10 @@ table = [
   ["Croc CPU removed", "TODO kGE saved [synth]"],
   ["1-D texture line cache", "10.35 -> 8.15 fps, reverted [FPGA]"],
 ]
-notes = "The texture cache is a good negative result: measured slower on hardware, so we dropped it."
+notes = "Sine lookup table: rotation reads a small table, so there is no trig hardware.\nBack-face culling: triangles facing away are dropped before rasterizing. That roughly halves the triangles drawn and cuts memory traffic.\nEarly-Z + skip-Z-clear: depth is checked before any color write, so hidden pixels never reach memory. The Z buffer also isn't cleared every frame.\nRow bursts: pixels go to PSRAM in row-long bursts. Each burst is capped to the PSRAM's limit on how long chip-select can stay low (8 µs), so transfers are as long as is safe.\n4 bpp palette: a 16-color palette holds the shading ramps. Lighting and dither therefore add no framebuffer storage or traffic.\n2× scaler: a 640×480 framebuffer would cost 4× the memory and traffic, so we render small and scale at scanout."
 
 # ------------------------------------------------------------------ 12
+
 [[slide]]
 id = "implementation"
 section = "Implementation"
@@ -276,6 +235,7 @@ table = [
 notes = "Be upfront: typical corner only, 55 Innovus DRC violations still open, no Calibre yet."
 
 # ------------------------------------------------------------------ 13
+
 [[slide]]
 id = "layout"
 section = "Implementation"
@@ -286,6 +246,7 @@ image = "assets/incoming/layout.png"     # die-level screenshot; ask the instruc
 bullets = []
 
 # ------------------------------------------------------------------ 14
+
 [[slide]]
 id = "related"
 section = "Related work"
@@ -293,17 +254,11 @@ presenter = "David"
 secs = 60
 title = "Related work"
 layout = "stack"
-bullets = ["TODO: add at least one IEEE/ACM paper row (course requirement)"]
-table = [
-  ["Design", "Node", "Size", "Clock", "Type"],
-  ["Croc/MLEM", "IHP 130", "5 mm2", "72 MHz", "RISC-V MCU"],
-  ["TinyGPU v3", "SKY130", "6x4 tiles", "25 MHz", "3D raster"],
-  ["Borg", "GF180", "3.9x5.1 mm", "5 MHz", "FP32 GPU"],
-  ["Æther (CRAC)", "TSMC 180", "2x2 mm", "80 MHz", "3D raster"],
-]
-notes = "Clock figures are what each project reports; say which are measured vs sign-off."
+bullets = ["Tiny GPU (Matt Pongason)", "Tiny GPU (Adam Maj)", "Vortex GPU", "raster-gpu", "QSPI Controller (Thank you hubert)", "TIny Tapeout PMOD Guide"]
+notes = ""
 
 # ------------------------------------------------------------------ 15
+
 [[slide]]
 id = "summary"
 section = "Summary"
@@ -311,11 +266,7 @@ presenter = "Ryan"
 secs = 35
 title = "Summary"
 hero = "Thanks! Questions?"
-bullets = [
-  "Full pipeline running on FPGA from the tapeout RTL",
-  "Stages A-C verified live on Basys 3, no on-chip CPU",
-  "Stage A layout closes at 80 MHz (typical corner)",
-  "Next: DRC clean-up, slow-corner timing, Calibre DRC/LVS",
-]
+bullets = []
 ramps = ["grey", "red", "gold", "green"]
 model3d = { model = "croc", spin = [1, 2], rot = [16, 0] }
+layout = "stack"
