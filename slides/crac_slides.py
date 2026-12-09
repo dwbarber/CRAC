@@ -1464,6 +1464,8 @@ class Show:
             self.upload_demo()
         elif kind == "scene":
             st["scene"] = arg; self.upload_demo()
+        elif kind == "reset":
+            self.show(self.cur)
         elif kind == "stage_d":
             self._stage_d_action(arg)
         elif kind == "stage_e":
@@ -1477,6 +1479,10 @@ class Show:
                 if arg in ("", "next") else arg
             self.upload_demo()
         elif kind == "ramp":
+            if st.get("scene") == "flat_vs_gouraud":
+                st["ramp"] = 4 if int(st.get("ramp", 4)) == 16 else 16
+                self.upload_demo()
+                return
             n, _, pal = arg.partition(":")
             if st.pop("scene", None):
                 st.setdefault("model", "icosphere")
