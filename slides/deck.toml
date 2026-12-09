@@ -176,10 +176,10 @@ section = "Live"
 presenter = "Ryan"
 secs = 40
 title = "Live: Stage C — Polished Pixels"
-bullets = ["4x4 tiled texture cache + mipmaps", "Screen-door glass + anim_ctrl UV scroll"]
+bullets = ["4x4 tiled texture cache + mipmaps", "Screen-door glass"]
 demo = { scene = "stage_c" }
-keys = { "1" = "toggle:softh", "2" = "toggle:tiled", "3" = "toggle:screendoor", "4" = "toggle:mipmap", "5" = "toggle:scroll" }
-notes = "1=soft-H, 2=4x4 tiled cache, 3=screendoor, 4=mipmaps, 5=UV scroll."
+keys = { "1" = "toggle:softh", "2" = "toggle:tiled", "3" = "toggle:screendoor", "4" = "toggle:mipmap" }
+notes = "1=soft-H, 2=4x4 tiled cache, 3=screendoor, 4=mipmaps."
 
 # ---- Stages D-F live demos: out of scope for the talk (we stop at Stage C). Uncomment to bring them back;
 # ---- they need the STAGE=6 bitstream (set [deck] ovl_bpp to match).

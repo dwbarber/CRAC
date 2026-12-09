@@ -1238,11 +1238,11 @@ class Show:
         self.c.burst([("FB0_BASE", FB0_DEFAULT), ("FB1_BASE", FB1_DEFAULT)])
         img = image.stage_c_scene(spin=True, tiled=True)
         self.c.upload_scene_v2(img)
-        self.opts = {"tiled": True, "screendoor": True, "mipmap": True, "scroll": True, "softh": False}
+        self.opts = {"tiled": True, "screendoor": True, "mipmap": True, "scroll": False, "softh": False}
         self._apply_stage_c_opts()
         self.c.wr("GEOM_CTRL", 0x3)
         self.mode = "demo"
-        self.msg = "live Stage C: tiled=1 mip=1 screendoor=1 scroll=1"
+        self.msg = "live Stage C: tiled=1 mip=1 screendoor=1 (no UV scroll)"
 
     def _apply_stage_c_opts(self):
         from cracmodel import image
@@ -1253,7 +1253,7 @@ class Show:
         self.c.set_disp_opt(soft_h=o.get("softh", False))
         self.c.wr("ANIM_TEX_SCROLL", 1)
         self.c.wr("ANIM_CTRL", 0x18)
-        self.c.wr("ANIM_CTRL", 0x08 if o.get("scroll", True) else 0)
+        self.c.wr("ANIM_CTRL", 0x08 if o.get("scroll", False) else 0)
         self.msg = "Stage C: " + " ".join(f"{k}={int(v)}" for k, v in o.items())
 
     def _run_stage_d(self):
