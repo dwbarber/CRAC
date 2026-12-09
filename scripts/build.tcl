@@ -19,7 +19,7 @@ if {$top eq "top_raster"} {
     [lsort [glob -nocomplain rtl/compute/*.sv rtl/tensor/*.sv rtl/rt/*.sv]] \
     rtl/crac_core.sv rtl/crac_top.sv \
     [lsort [glob fpga/uart/*.sv fpga/soak/*.sv]] \
-    fpga/basys3/clocks.sv fpga/basys3/btn_pulse.sv fpga/basys3/btn_to_snes.sv fpga/basys3/seg7_fps.sv fpga/basys3/$top.sv]
+    fpga/basys3/clocks.sv fpga/basys3/btn_pulse.sv fpga/basys3/btn_to_snes.sv fpga/basys3/seg7_fps.sv fpga/basys3/slide_seq.sv fpga/basys3/$top.sv]
   set xdc constraints/basys3.xdc
 }
 
@@ -28,6 +28,13 @@ read_xdc $xdc
 
 set generics {}
 if {[info exists ::env(STAGE)] && $::env(STAGE) ne ""} { lappend generics -generic STAGE=$::env(STAGE) }
+# SLIDES=1: standalone slide sequencer (top_gpu SLIDES_EN); ROM from 'python3 slides/standalone.py build'
+if {[info exists ::env(SLIDES)] && $::env(SLIDES) eq "1"} {
+  set rom [file normalize build/slides/slide_rom.mem]
+  if {![file exists $rom]} { error "missing $rom: run 'python3 slides/standalone.py build' first" }
+  read_mem $rom
+  lappend generics -generic SLIDES_EN=1'b1
+}
 synth_design -top $top -part $part {*}$generics
 opt_design
 place_design

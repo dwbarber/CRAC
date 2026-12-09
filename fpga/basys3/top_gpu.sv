@@ -1,6 +1,8 @@
 // top_gpu.sv: Basys 3 full-GPU top-level instantiating 12-bit RGB444 crac_top, QSPI Pmod on JB,
 // 1 Mbaud UART CSR bridge, PRBS soak on P4, button-to-SNES gamepad bridge (btnU/D/L/R + sw[3:1]),
 // and an always-on FPS readout on the 7-segment display (seg7_fps).
+// SLIDES_EN=1: standalone presentation. slide_seq plays per-slide CSR scripts from a ROM (slides/standalone.py)
+// on btnR (next) / btnL (previous); btnL/btnR then no longer reach the SNES pad bridge.
 `default_nettype none
 module top_gpu #(
   parameter int BAUD_DIV = 50,
@@ -8,7 +10,10 @@ module top_gpu #(
   parameter int PAD_HALF   = 150,
   parameter int PAD_POLL   = 50_000,
   parameter bit STAGE_B_EN = 1'b1,
-  parameter int STAGE      = 0          // crac_pkg::STAGE_* profile; make bit TOP=top_gpu STAGE=3
+  parameter int STAGE      = 0,         // crac_pkg::STAGE_* profile; make bit TOP=top_gpu STAGE=3
+  parameter bit SLIDES_EN  = 1'b0,      // standalone button-driven slide sequencer (off = original top)
+  parameter string SLIDE_ROM = "slide_rom.mem",
+  parameter int SLIDE_ROM_AW = 11
 ) (
   input  wire logic       clk,
   input  wire logic       btnC, btnU, btnD, btnL, btnR,
@@ -27,6 +32,16 @@ module top_gpu #(
   clocks u_clk (.clk100(clk), .rst(btnC), .clk_core, .clk_pix, .locked);
   rst_sync u_rc (.clk(clk_core), .arst_n(locked && !btnC), .rst_n(rst_core_n));
   rst_sync u_rp (.clk(clk_pix),  .arst_n(locked && !btnC), .rst_n(rst_pix_n));
+
+  // crac_top reset: the board reset, plus slide_seq's RESET op (re-runs the flash boot) when SLIDES_EN
+  logic seq_core_rst, rst_cc_n, rst_cp_n;
+  if (SLIDES_EN) begin : g_crst
+    rst_sync u_rcc (.clk(clk_core), .arst_n(locked && !btnC && !seq_core_rst), .rst_n(rst_cc_n));
+    rst_sync u_rcp (.clk(clk_pix),  .arst_n(locked && !btnC && !seq_core_rst), .rst_n(rst_cp_n));
+  end else begin : g_crst_off
+    assign rst_cc_n = rst_core_n;
+    assign rst_cp_n = rst_pix_n;
+  end
 
   logic sw0_s;
   sync2 u_sw0 (.clk(clk_core), .rst_n(rst_core_n), .d(sw[0]), .q(sw0_s));
@@ -57,9 +72,12 @@ module top_gpu #(
     .data(banner_busy ? n_tx_d : b_tx_d),
     .ready(tx_ready), .tx(RsTx));
 
-  logic        csr_req, csr_gnt, csr_we, csr_rvalid;
+  logic        csr_req, csr_gnt, csr_we, csr_rvalid;       // UART bridge side
   logic [11:0] csr_addr;
   logic [31:0] csr_wdata, csr_rdata;
+  logic        h_req, h_gnt, h_we, h_rvalid;               // crac_top host port
+  logic [11:0] h_addr;
+  logic [31:0] h_wdata, h_rdata;
   uart_csr_bridge u_br (
     .clk(clk_core), .rst_n(rst_core_n),
     .rx_valid(rx_v && !banner_busy), .rx_data(rx_d),
@@ -113,22 +131,55 @@ module top_gpu #(
     .req_len(p4_len), .wdata(p4_wdata), .wready(p4_wready), .rdata(mem_rdata), .rvalid(p4_rvalid),
     .done(p4_done), .passes(s_passes), .errors(s_errors), .first_err_addr(s_fe));
 
+  // ---------------- Standalone slide sequencer (SLIDES_EN) or the UART bridge alone on the host CSR port
+  logic       pad_l, pad_r, boot_done;
+  logic [7:0] slide_cur;
+  logic       slide_shown, slide_busy;
+  if (SLIDES_EN) begin : g_slides
+    logic nxt_p, prv_p, s_req, s_gnt, s_we, s_rvalid;
+    logic [11:0] s_addr;
+    logic [31:0] s_wdata, a_rdata;
+    btn_pulse u_bn (.clk(clk_core), .rst_n(rst_core_n), .btn(btnR), .pulse(nxt_p));
+    btn_pulse u_bp (.clk(clk_core), .rst_n(rst_core_n), .btn(btnL), .pulse(prv_p));
+    slide_seq #(.ROM_AW(SLIDE_ROM_AW), .ROM_FILE(SLIDE_ROM)) u_seq (
+      .clk(clk_core), .rst_n(rst_core_n), .next_p(nxt_p), .prev_p(prv_p), .mem_ready, .boot_done,
+      .req(s_req), .we(s_we), .addr(s_addr), .wdata(s_wdata), .gnt(s_gnt), .rvalid(s_rvalid), .rdata(a_rdata),
+      .core_rst(seq_core_rst), .cur(slide_cur), .shown(slide_shown), .busy(slide_busy));
+    // slide_seq (m0) ahead of the UART bridge (m1); a RESET op only runs between CSR transactions
+    csr_arb u_harb (.clk(clk_core), .rst_n(rst_cc_n),
+      .m0_req(s_req), .m0_we(s_we), .m0_addr(s_addr), .m0_wdata(s_wdata), .m0_gnt(s_gnt), .m0_rvalid(s_rvalid),
+      .m1_req(csr_req), .m1_we(csr_we), .m1_addr(csr_addr), .m1_wdata(csr_wdata), .m1_gnt(csr_gnt),
+      .m1_rvalid(csr_rvalid), .rdata(a_rdata),
+      .s_req(h_req), .s_we(h_we), .s_addr(h_addr), .s_wdata(h_wdata), .s_gnt(h_gnt), .s_rvalid(h_rvalid),
+      .s_rdata(h_rdata));
+    assign csr_rdata = a_rdata;
+    assign pad_l = 1'b0;
+    assign pad_r = 1'b0;
+  end else begin : g_noslides
+    assign h_req = csr_req;  assign h_we = csr_we;  assign h_addr = csr_addr;  assign h_wdata = csr_wdata;
+    assign csr_gnt = h_gnt;  assign csr_rvalid = h_rvalid;  assign csr_rdata = h_rdata;
+    assign seq_core_rst = 1'b0;
+    assign slide_cur = 8'd0;  assign slide_shown = 1'b0;  assign slide_busy = 1'b0;
+    assign pad_l = btnL;
+    assign pad_r = btnR;
+  end
+
   // ---------------- Basys 3 buttons -> SNES pad bridge
   logic pad_latch, pad_clk, pad_data;
   btn_to_snes u_pad_br (
     .clk(clk_core), .rst_n(rst_core_n),
-    .btnU, .btnD, .btnL, .btnR,
+    .btnU, .btnD, .btnL(pad_l), .btnR(pad_r),
     .sw_mod(sw[1]), .sw_spin(sw[2]), .sw_rst_pose(sw[3]),
     .pad_latch, .pad_clk, .pad_data);
 
   // Full GPU core (12-bit RGB444 VGA output)
-  logic        irq, hs_n, vs_n, de, frame_done, underrun, boot_done;
+  logic        irq, hs_n, vs_n, de, frame_done, underrun;
   logic [11:0] rgb;
   crac_top #(.F_CORE_MHZ(50), .T_PU_US(T_PU_US), .PAD_HALF(PAD_HALF), .PAD_POLL(PAD_POLL),
              .STAGE_B_EN(STAGE_B_EN), .PAL_RGB_BITS(12), .STAGE(STAGE)) u_core (
-    .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,
-    .host_req(csr_req), .host_gnt(csr_gnt), .host_we(csr_we), .host_addr(csr_addr), .host_wdata(csr_wdata),
-    .host_rvalid(csr_rvalid), .host_rdata(csr_rdata), .irq,
+    .clk_core, .rst_core_n(rst_cc_n), .clk_pix, .rst_pix_n(rst_cp_n),
+    .host_req(h_req), .host_gnt(h_gnt), .host_we(h_we), .host_addr(h_addr), .host_wdata(h_wdata),
+    .host_rvalid(h_rvalid), .host_rdata(h_rdata), .irq,
     .ext_req, .ext_we, .ext_addr, .ext_wdata, .ext_rdata, .mem_ready, .boot_done,
     .pad_latch, .pad_clk, .pad_data,
     .p4_req_valid(p4_valid), .p4_req_ready(p4_ready), .p4_req_we(p4_we), .p4_req_addr(p4_addr),
@@ -160,6 +211,6 @@ module top_gpu #(
     .clk(clk_core), .rst_n(rst_core_n), .frame_pulse(frame_done), .seg, .dp, .an);
 
   logic unused;
-  assign unused = ^{irq, de, ext_wdata[31:25]};
+  assign unused = ^{irq, de, ext_wdata[31:25], slide_cur, slide_shown, slide_busy, seq_core_rst, rst_pix_n};
 endmodule
 `default_nettype wire

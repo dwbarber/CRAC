@@ -39,6 +39,7 @@ lint:
 	@for t in $(FPGA_TOPS); do \
 	  verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-DECLFILENAME -Wno-PROCASSINIT -Wno-SYNCASYNCNET --top-module $$t $(RTL_SRCS) $(FPGA_SRCS) || exit 1; \
 	  echo "verilator lint (fpga): $$t OK"; done
+	@verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-DECLFILENAME -Wno-PROCASSINIT -Wno-SYNCASYNCNET -GSLIDES_EN=1 --top-module top_gpu $(RTL_SRCS) $(FPGA_SRCS) && echo "verilator lint (fpga): top_gpu SLIDES_EN=1 OK"
 
 test:
 	$(PY) -m pytest
@@ -84,9 +85,10 @@ fpga: golden
 TOP    ?= top_raster
 VIVADO ?= $(if $(shell command -v vivado 2>/dev/null),vivado,vivado.bat)
 STAGE  ?=
+SLIDES ?=
 .PHONY: project bit prog prog-flash reports
 project: ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/create_project.tcl -tclargs $(TOP)
-bit:     ; STAGE=$(STAGE) $(VIVADO) -mode batch -nojournal -nolog -source scripts/build.tcl -tclargs $(TOP)
+bit:     ; STAGE=$(STAGE) SLIDES=$(SLIDES) $(VIVADO) -mode batch -nojournal -nolog -source scripts/build.tcl -tclargs $(TOP)
 prog:    ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/program.tcl -tclargs $(TOP)
 prog-flash: ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/program_flash.tcl -tclargs $(TOP)
 reports:
@@ -97,7 +99,7 @@ reports:
 
 # Test groups: disjoint, together they are the whole suite (tb/pkg/test_test_groups.py checks).
 TEST_FAST   := model/tests tb/pkg tb/sync2 tb/async_fifo tb/raster_div tb/shader tb/feeder tb/geom \
-               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/perf tb/tex_fetch tb/psram_bus2 tb/anim tb/cmdproc tb/croc tb/copy tb/client_mux tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap tb/overlay_csr tb/libcrac tb/csr_irq
+               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/perf tb/tex_fetch tb/psram_bus2 tb/anim tb/cmdproc tb/croc tb/copy tb/client_mux tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap tb/overlay_csr tb/libcrac tb/csr_irq tb/slide_seq
 TEST_MEM    := tb/psram_ctrl
 TEST_PIXEL  := tb/display tb/overlay tb/raster tb/fpga_top tb/simframe tb/top_raster tb/top_gpu
 TEST_SYSTEM := tb/core tb/fpga_full tb/rt_frame tb/fw_rt tb/fw_demo tb/croc_real

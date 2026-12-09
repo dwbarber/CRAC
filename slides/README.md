@@ -40,3 +40,14 @@ re-uploading, as long as the board wasn't power-cycled.
 - `b` blanks the screen, `g` jumps to a slide (useful in Q&A), `r` redoes the current slide.
 
 Don't show `assets/models/mario_*` anywhere in the talk or the PDF (ripped game asset).
+
+## Standalone (Basys 3 buttons, no PC)
+
+```
+python slides/standalone.py build                 # stills + flash image + build/slides/slide_rom.mem
+SLIDES=1 make bit TOP=top_gpu STAGE=3 && make prog TOP=top_gpu
+python slides/standalone.py scan-test -p PORT      # read-only: scanout straight from flash, underruns
+python slides/standalone.py flash -p PORT          # writes only flash 0x800000.. (boot image untouched)
+```
+btnR = next, btnL = previous, btnC = reset (back to slide 1). Slide 5 is live (the flash boot model);
+pick live slides with `[standalone] live = ["id", ...]` in the deck.
