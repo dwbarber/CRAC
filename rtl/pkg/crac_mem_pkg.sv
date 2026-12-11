@@ -42,8 +42,6 @@ package crac_mem_pkg;
   localparam logic [24:0] TABLE0_DEFAULT = MEM_RAMA_BASE + 25'h3_E000; // double-buffered object table 0 (512 B)
   localparam logic [24:0] TABLE1_DEFAULT = MEM_RAMA_BASE + 25'h3_E200; // double-buffered object table 1 (512 B)
   localparam logic [24:0] TEX_DEFAULT    = MEM_RAMB_BASE;              // 256x256 4bpp textures (32 KiB each)
-  localparam logic [24:0] OVL_BUF_DEFAULT  = MEM_RAMA_BASE + 25'hC_0000; // overlay rows, 240 x 128 B (RAM A only)
-  localparam logic [24:0] OVL_FONT_DEFAULT = MEM_RAMA_BASE + 25'hC_8000; // overlay font, 128 glyphs x 16 B (sw convention)
   localparam int FB_STRIDE_LOG2  = 8;    // 256 B/row (160 B used for 320 px x 4 bpp)
   localparam int Z_STRIDE_LOG2   = 9;    // 512 B/row (320 B used for 320 px x 8 bpp)
   localparam int TEX_STRIDE_LOG2 = 7;    // 128 B/row (256 px x 4 bpp)

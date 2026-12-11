@@ -11,7 +11,7 @@ module tb_top_gpu #(
 
   logic       btnC = 1'b1;
   logic       btnU = 1'b0, btnD = 1'b0, btnL = 1'b0, btnR = 1'b0;
-  logic [15:0] sw  = 16'd0;
+  logic [3:0] sw   = 4'd0;
   logic [7:0] led;
   logic       RsRx = 1'b1, RsTx;
   wire  [7:0] JB;

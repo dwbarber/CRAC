@@ -1,16 +1,69 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC: a 3D triangle-rasterizer GPU (ECE574, WPI)
 
-Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
+CRAC is a self-contained fixed-function 3D GPU in SystemVerilog, built for the ECE574 tapeout (TSMC 180 nm,
+2 x 2 mm) and prototyped on a Digilent Basys 3 with the Tiny Tapeout QSPI Pmod. There is no CPU: a boot FSM
+copies a model from QSPI flash into QSPI PSRAM, and fixed-function hardware transforms, Gouraud-lights,
+rasterizes, textures and pixel-shades it into a 320x240 4 bpp framebuffer, shown as 640x480 VGA. A SNES
+gamepad drives the camera. See [docs/OVERVIEW.md](docs/OVERVIEW.md) for the architecture and CSR map.
 
-This experimental `visual-quality` branch includes the complete multi-object + 4 bpp textured pipeline plus optional visual-quality enhancements (`4/8/16` hue-shifting ramps, `RASTER_OPT` 2x2 Bayer dither & sub-texel texture jitter, `DISP_OPT` 5/8 scanlines & odd-X `soft_h` horizontal averaging, and 12-bit `RGB444` FPGA palette output). See [docs/OVERVIEW.md](docs/OVERVIEW.md) for the full architecture and CSR map.
+## Stage C, the tapeout version
+
+This branch is **Stage C ("polished pixels")**: the Stage B GPU (multi-object scenes, 4 bpp textures,
+visual-quality options) plus
+
+| Feature | Control | What it does |
+|---|---|---|
+| Screen-door transparency | `SCREENDOOR` 0x16C | Ordered-dither see-through triangles without a blend unit |
+| RGB444 output | `PAL_RGB_BITS=12`, pad ring `chip_rgb444` (+6 pads) | 12-bit palette entries instead of 6-bit |
+| Performance counters | 0x1C0..0x1E4 | Raster, geometry, texel-stall, shader and per-port memory busy cycles |
+| 4x4 tiled texture cache | `RASTER_OPT[2]` | Texel blocks instead of rows; rotated textures stall far less |
+| Per-triangle mipmaps | `MIP_CTRL` 0x3A0 | LOD 0..3 per triangle from the UV gradients |
+
+`crac_top #(.STAGE(3))` (and every top above it: `crac_chip_core`, `chip_rgb444`, the Basys 3 `top_gpu`)
+turns all of them on; `STAGE=0` keeps the individual `*_EN` parameters, all off by default, and is
+bit-identical to Stage B.
+
+- Demo: `image.stage_c_scene()`: textured cube, pyramid and chip slab with 4-level mip chains, a receding
+  mipmapped floor and a screen-door glass slab, bit-exact against the golden model on the full chip with
+  0 underruns: `pytest tb/vsim/test_chip_vsim.py -k stage_c` [sim].
+- Area: `crac_chip_core` at `STAGE=3`, RGB444: 107.9 kGE, 8,500 flops; base (`STAGE=0`): 97.9 kGE, 7,783 flops
+  [synth, Yosys realistic gate set, not TSMC].
+
+## Branches
+
+| Branch | What |
+|---|---|
+| `main` | This: Stage C, the version we tape out |
+| `experimental` | Everything we built beyond Stage C, each block behind a parameter: near-plane clipping, command processor, copy/fill DMA and boot flash copy, overlay plane, compute core (2-thread), int8 tensor MAC, ray-tracing unit with RT frame mode, a second PSRAM bus, the C driver/firmware/toolchain, performance models and the live slide deck. Its README lists every block with area and status. |
+| `stage-a`, `stage-b`, `visual-quality` | Earlier milestones, unchanged |
+
+The animation controller (add-on 06) was removed from both branches. The old working branches (`addon/*`,
+`stage-c`..`stage-f`, `sw/*`, `dev`, ...) were folded into `experimental`; their final states are kept as
+`archive/<branch>` tags.
 
 ## Prerequisites
 
-- **RTL simulation & lint (WSL Ubuntu):** Icarus Verilog 12, Verilator 5.020, Yosys 0.33, Python 3 with `cocotb>=1.9,<2.0 pytest numpy pillow`.
-- **FPGA synthesis & programming (Windows):** Vivado 2025.1 targeting `xc7a35tcpg236-1` (Digilent Basys 3).
-- **Live board control (Windows/Linux):** Python 3 + `pyserial` (`pip install pyserial`).
+- **Simulation and lint:** Icarus Verilog 12+, Verilator 5.020+, Yosys 0.33+, Python 3 with
+  `cocotb>=1.9,<2.0 pytest numpy pillow`.
+- **FPGA:** Vivado 2025.1 for `xc7a35tcpg236-1` (Digilent Basys 3).
+- **Board control:** Python 3 + `pyserial`.
 
-## Repository Tools & Scripts
+## Repository layout
+
+| Path | What |
+|---|---|
+| `rtl/` | Chip RTL: `pkg/`, `psram_ctrl/`, `display/`, `raster/`, `feeder/`, `geom/`, `boot/`, `pad/`, `csr/`, `common/`, `chip/` (pad rings), `crac_core.sv`, `crac_top.sv` |
+| `model/` | Bit-exact Python golden model (`cracmodel/`) and its tests |
+| `tb/` | One folder per cocotb/pytest bench; `tb/common/` helpers, `tb/models/` simulation models |
+| `sim/verilator/` | Full-chip Verilator harnesses |
+| `fpga/` | Basys 3: tops in `basys3/`, constraints in `basys3/constraints/`, Vivado scripts in `scripts/`, UART bridge, soak |
+| `syn/asic/` | CDC constraints for Genus/Innovus |
+| `scripts/` | Simulation and frame flow (`simframe`, `ref_raster`, `framediff`); `analysis/` one-off studies; `windows/` PowerShell wrapper |
+| `tools/` | Host tools you run against the board or for assets |
+| `assets/` | Models, textures and the test scenes (`assets/scenes/`) |
+| `third_party/psram_model/` | APS6404L timing model (read-only) |
+
+## Tools & scripts
 
 | File / Target | Purpose |
 |---|---|
@@ -31,61 +84,13 @@ This experimental `visual-quality` branch includes the complete multi-object + 4
 | `tools/crac_uart.py` | 1 Mbaud UART CSR bridge client (`ids`, `status`, `rd`/`wr`, `soak`, `sweep`, `shader`, `upload-model`, `flash-image`, `demo`, `geom`, `pose`) |
 | `tools/make_golden.py` | Generates `build/golden/` reference frames and flash images |
 | `tools/gen_sin_rom.py` | Regenerates `rtl/geom/sin_rom.sv` from `model/cracmodel/geom.py` |
+| `tools/slideshow.py` | Shows a PDF or a folder of images on the CRAC display: 16-color preview window or PNGs, and playback on the Basys 3 over UART |
+| `tools/crac_asm.py`, `tools/crac_disasm.py` | Pixel-shader assembler / disassembler (`tools/shaders/*.s`) |
+| `tools/crac_mip.py` | 4 bpp mip-chain generator for textures |
+| `tools/tex_demo.py` | Texture showcase scene |
 | `tools/fetch_third_party.sh` | Fetches optional upstream reference repositories into `third_party/` |
 
-## Chip iterations (STAGE profiles)
-
-`crac_top` takes `STAGE` (`crac_pkg::STAGE_C/D/E/F`); every named stage turns on its features on top of the
-individual `*_EN` parameters and is a superset of the previous one. `STAGE = 0` (default) changes nothing.
-The tops pass it through: `crac_chip_core`, `chip_rgb444`, `chip_rgb444_bus2`, `crac_croc_top` and the
-Basys 3 `top_gpu` (`make bit TOP=top_gpu STAGE=3`). `make lint` checks every stage.
-
-### Stage C: "Polished pixels" (`STAGE=3`, pad ring `chip_rgb444 #(.STAGE(3))`)
-Same fixed-function GPU with a better image, faster texturing and visibility into performance:
-screen-door transparency (`SCREENDOOR` 0x16C), RGB444 output (+6 pads), perf counters (0x1C0..0x1E4),
-4x4 tiled texture cache (`RASTER_OPT[2]`), per-triangle mipmaps (`MIP_CTRL` 0x3A0).
-
-- Demo: `image.stage_c_scene()`: textured cube, pyramid and chip slab with 4-level mip chains, a receding
-  mipmapped floor (LOD 0..3) and a screen-door glass slab, on the full chip:
-  `pytest tb/vsim/test_chip_vsim.py -k stage_c` (bit-exact with the golden model, 0 underruns; the tiled
-  cache cuts texel stall from 3.76M to 2.15M clocks over two frames, 1.18x raster time [sim]).
-- Area: `crac_chip_core` 112.1 kGE, 8,728 flops (base 97.8 kGE) [synth, Yosys realistic gate set].
-- Basys 3 (`make bit TOP=top_gpu STAGE=3`): 11,035 LUT, 8,627 FF, WNS +0.642 ns at 50 MHz [measured].
-
-### Stage D: "Driven GPU" (`STAGE=4`, `crac_croc_top #(.STAGE(4))`)
-Stage C plus the command-processor ring buffer, the copy/fill engine and a 1 bpp text overlay. The chip has
-no on-chip CPU: an external host drives the CSRs (on the Basys 3, a PC through the UART bridge). The Croc
-(RV32I) host top `crac_croc_top` with C firmware through `sw/libcrac` is a simulation-only reference host and
-is not part of the chip.
-
-- Demo: `sw/demos/stage_d.c`, Pong with a score and frame HUD drawn through the copy engine and perf counters
-  read every frame: `pytest tb/fw_demo -k stage_d` (bit-exact, 467,244 raster clocks for the last frame [sim]).
-- Area: `crac_chip_core` 128.2 kGE, 10,495 flops [synth]; the simulation-only Croc host would add about
-  32 kGE plus about 1.6 kGE for the bridge (est., not in the chip).
-- Basys 3 (`make bit TOP=top_gpu STAGE=4`): 12,131 LUT, 9,824 FF, 3 DSP, WNS +1.369 ns at 50 MHz [measured].
-
-### Stage E: "Compute & AI" (`STAGE=5`), the tapeout target
-Stage D plus the compute core with 2-thread latency hiding (`COMP_CTRL[3]`) and the int8 tensor MAC.
-
-- Demos: `sw/demos/mandel_zoom_e.c` (Mandelbrot zoom) and `story_e.c` (int8 text generator), with 1 bpp
-  captions: `pytest tb/fw_demo -k _e` (both bit-exact; Mandelbrot 1,282,010 core clocks with 2 threads,
-  1,378,010 with one [sim]).
-- 2-thread compute resets off (`COMP_CTRL[3]` = 0); firmware sets bit 3 of `COMP_CTRL` (0x340) with or before `GO`
-  while the compute core is idle.
-- Area: `crac_chip_core` 159.9 kGE, 12,786 flops [synth] (about 193 kGE if the Croc host were added, est.).
-- Basys 3 (`make bit TOP=top_gpu STAGE=5`): 15,569 LUT, 12,123 FF, 4 DSP, WNS +0.884 ns at 50 MHz [measured].
-
-### Stage F (`STAGE=6`, pad ring `chip_rgb444_bus2`)
-Stage E plus the ray-tracing unit with RT frame mode, the overlay back at 2 bpp and the second PSRAM bus
-(`PSRAM_BUS2_EN`, the `*_bus2` tops).
-
-- Demo: `sw/demos/rt_scene.c` on the Stage F profile: `pytest tb/fw_rt` (RT frame and overlay bit-exact,
-  815,010 core clocks [sim]); `pytest tb/rt -k ram_b_bus2` runs the BVH2 batch from RAM B on bus 2.
-- Area: `crac_chip_core_bus2` 205.6 kGE, 16,448 flops [synth].
-- Basys 3 (`make bit TOP=top_gpu STAGE=6`): 19,275 LUT (93% of the xc7a35t), 15,048 FF, 11 DSP,
-  WNS +0.527 ns at 50 MHz [measured].
-
-## Simulation & Verification (WSL Ubuntu)
+## Simulation & verification (Linux or WSL Ubuntu)
 
 ```bash
 make lint             # Verilator -Wall, Icarus compile, and Yosys parse across all RTL/chip/FPGA tops
@@ -95,17 +100,19 @@ make framecheck-all   # Simulates all assets/scenes/*.txt and compares against g
 ```
 
 Additional test targets: `make test-mem`, `make test-system`, `make test-chip`, `make vsim`, `make test`, `make test-gl`.
+The Stage C demo on the full chip: `pytest tb/vsim/test_chip_vsim.py -k stage_c`.
 
-## Vivado FPGA Flow (Windows / Basys 3)
+## Vivado FPGA flow (Basys 3)
 
 ```bash
-make bit TOP=top_gpu       # Synthesize, place, route, and generate bitstream for full 12-bit RGB444 GPU
+make bit TOP=top_gpu STAGE=3   # Stage C bitstream (12-bit RGB444 GPU)
+make bit TOP=top_gpu       # Stage B features only
 make prog TOP=top_gpu      # Program xc7a35t over USB-JTAG
 make reports TOP=top_gpu   # Print timing, slice utilization, and DRC summary
 make bit TOP=top_raster    # Optional standalone rasterizer-only bitstream
 ```
 
-## Loading Models & Visual-Quality Examples
+## Loading models
 
 `tools/load_model.py` works out of the box using bundled assets in `assets/models/` (`suzanne.obj`, `mario_body.obj`, `mario_decals.obj`, `mario_tex.png`):
 
@@ -133,7 +140,22 @@ Custom external meshes can also be loaded via `tools/render_model.py`:
 python3 tools/render_model.py path/to/mesh.obj -p COM3 --ramp-shades 16 --rgb444 ocean_444 --no-dither --soft-h
 ```
 
-## Basys 3 Board Controls & Monitor Tip
+## Slides on the display
+
+`tools/slideshow.py` turns a PDF (or a folder of PNG/JPG pages) into 320x240 16-color framebuffers, the
+same format scanout reads, and shows them on the CRAC display:
+
+```bash
+python3 tools/slideshow.py talk.pdf --preview           # window: the slides exactly as the monitor shows them
+python3 tools/slideshow.py talk.pdf --out build/slides  # same, as 640x480 PNGs
+python3 tools/slideshow.py talk.pdf -p COM3             # preload into PSRAM and play on the Basys 3 (arrow keys)
+```
+
+Each slide gets its own 16-entry palette (RGB444; `--rgb222` for the 6-bit chip, `--dither` for photos).
+Showing a slide stops the raster and points `FB0_BASE`/`FB1_BASE` at it, so no RTL is involved. Quitting
+restores the framebuffer bases. PDF pages need poppler's `pdftoppm`.
+
+## Basys 3 board controls
 
 - **`top_gpu`:** `btnC` = reset; `sw[0]` = hardware color bars; `btnU/D/L/R` = rotate X/Y (or zoom/light when `sw[1]=1`); `sw[2]` = toggle auto-spin; `sw[3]` = reset pose. QSPI Pmod plugs into **JB**; USB-UART runs at **1 Mbaud**.
 - **`top_raster`:** `sw[2:0]` = scene `0..7`; `sw[3]` = color bars; `sw[4]` = `25 MHz` (`0`) / `12.5 MHz` (`1`) SCK; `sw[8:5]` = `sample_dly` tap.

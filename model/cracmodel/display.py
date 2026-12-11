@@ -30,15 +30,8 @@ def palette_packed(pal=DEFAULT_PALETTE) -> int:
     return sum(c << (6 * i) for i, c in enumerate(pal))
 
 def vga_from_index(idx: np.ndarray, pal=DEFAULT_PALETTE, rgb_bits: int = 6,
-                   scanlines: bool = False, soft_h: bool = False, ovl=None) -> np.ndarray:
-    """(240,320) indices -> (480,640) RGB222 (uint8) or RGB444 (uint16) codes.
-
-    `ovl` (addon/17 overlay plane, optional) = (opq, oidx), both (480,320) per VGA line and
-    source pixel: where opq is set, both VGA halves use palette index oidx (no soft-H blend).
-    ovl=None is the original path, unchanged.
-    """
-    if ovl is not None:
-        return _vga_mixed(idx, pal, rgb_bits, scanlines, soft_h, ovl)
+                   scanlines: bool = False, soft_h: bool = False) -> np.ndarray:
+    """(240,320) indices -> (480,640) RGB222 (uint8) or RGB444 (uint16) codes."""
     if rgb_bits == 6 and not scanlines:
         lut = np.array(pal, dtype=np.uint8)
         return np.repeat(np.repeat(lut[idx], 2, axis=0), 2, axis=1)
@@ -70,58 +63,6 @@ def vga_from_index(idx: np.ndarray, pal=DEFAULT_PALETTE, rgb_bits: int = 6,
         b_d = ((odd & 0xF) * 5) >> 3
         out[1::2, :] = (r_d << 8) | (g_d << 4) | b_d
     return out
-
-def _scanlines(out: np.ndarray, rgb_bits: int) -> np.ndarray:
-    if rgb_bits == 6:
-        out[1::2, :] = 0
-        return out
-    odd = out[1::2, :]
-    r_d = (((odd >> 8) & 0xF) * 5) >> 3
-    g_d = (((odd >> 4) & 0xF) * 5) >> 3
-    b_d = ((odd & 0xF) * 5) >> 3
-    out[1::2, :] = (r_d << 8) | (g_d << 4) | b_d
-    return out
-
-
-def _vga_mixed(idx, pal, rgb_bits, scanlines, soft_h, ovl) -> np.ndarray:
-    """pal_idx/pal_idx2 mixer of display_top: rd_idx = opq ? oidx : pal_idx (same for idx2)."""
-    opq, oidx = (np.asarray(a) for a in ovl)
-    assert opq.shape == (2 * idx.shape[0], idx.shape[1]) and oidx.shape == opq.shape
-    if rgb_bits == 6:
-        lut = np.array(pal, dtype=np.uint8)
-    else:
-        lut = np.array([c & 0xFFF for c in pal], dtype=np.uint16)
-    fb = np.repeat(lut[idx], 2, axis=0)                              # (480, 320)
-    left = np.where(opq, lut[oidx], fb)
-    if rgb_bits == 12 and soft_h:
-        nxt = np.empty_like(fb)
-        nxt[:, :-1] = fb[:, 1:]                                      # framebuffer neighbour
-        nxt[:, -1] = fb[:, -1]
-        r_avg = (((fb >> 8) & 0xF) + ((nxt >> 8) & 0xF)) >> 1
-        g_avg = (((fb >> 4) & 0xF) + ((nxt >> 4) & 0xF)) >> 1
-        b_avg = ((fb & 0xF) + (nxt & 0xF)) >> 1
-        right = np.where(opq, lut[oidx], (r_avg << 8) | (g_avg << 4) | b_avg)
-    else:
-        right = left
-    out = np.empty((left.shape[0], left.shape[1] * 2), dtype=left.dtype)
-    out[:, 0::2] = left
-    out[:, 1::2] = right
-    return _scanlines(out, rgb_bits) if scanlines else out
-
-
-def vga_test_pattern(pal=DEFAULT_PALETTE, rgb_bits: int = 6, scanlines: bool = False) -> np.ndarray:
-    """CTRL.test_pattern bars through the palette and the scanline stage (no soft-H)."""
-    hc = np.arange(640)[None, :]
-    vc = np.arange(480)[:, None]
-    top = np.broadcast_to(hc >> 6, (480, 640))
-    bot = np.where(((hc >> 5) ^ (vc >> 5)) & 1, 3, 0)
-    bars = np.where(vc < 240, top, bot)
-    if rgb_bits == 6:
-        out = np.array(pal, dtype=np.uint8)[bars]
-    else:
-        out = np.array([c & 0xFFF for c in pal], dtype=np.uint16)[bars]
-    return _scanlines(out, rgb_bits) if scanlines else out
-
 
 def vga_rgb888(idx: np.ndarray, pal=DEFAULT_PALETTE, rgb_bits: int = 6,
                scanlines: bool = False, soft_h: bool = False) -> np.ndarray:

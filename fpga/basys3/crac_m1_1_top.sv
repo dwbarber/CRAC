@@ -35,8 +35,6 @@ module crac_m1_1_top #(
     .front_base(25'h100_0000), .chunk(7'd16), .wm(7'd48),
     .pal_wr_en(1'b0), .pal_wr_idx(4'd0), .pal_wr_data(6'd0),
     .pal_lo_wr_en(1'b0), .pal_lo_wr_idx(4'd0), .pal_lo_wr_data(6'd0),
-    .ovl_en(1'b0), .ovl_key(2'd0), .ovl_map(16'd0), .ovl_base(18'd0), .ovl_y0(8'd0), .ovl_h(8'd0),
-    .ovl_underrun_evt(), .ovl_frame_on(), .ovl_running(),
     .vsync_evt, .underrun_count,
     .req_valid, .req_ready, .req_we, .req_addr, .req_len, .rvalid, .rdata, .done,
     .clk_pix, .rst_pix_n, .hs_n, .vs_n, .de, .rgb);

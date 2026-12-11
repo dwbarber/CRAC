@@ -38,13 +38,13 @@ module tb_psram_ctrl #(
 
   psram_ctrl #(.NP(NP)) dut (.clk, .rst_n, .sck_div, .sample_dly, .cs_gap(4'd1), .burst_cap(8'd0),
     .flash_quad, .cap_eff, .req_valid, .req_ready, .req_we, .req_addr, .req_len, .wdata, .wready,
-    .rdata, .rdata1(), .rvalid, .rvalid_bus1(), .done,
+    .rdata, .rvalid, .done,
     .raw_go, .raw_cs(2'd0), .raw_cmd(8'h9F), .raw_cmd_q(1'b0), .raw_addr_en(1'b0), .raw_addr_q(1'b0),
     .raw_mode_en(1'b0), .raw_data_q(1'b0), .raw_we(1'b0), .raw_addr(24'd0), .raw_mode(8'd0),
     .raw_dummy(4'd0), .raw_nbytes(3'd3), .raw_tx(32'd0), .raw_rx, .raw_busy,
     .mem_ready, .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
     .sck, .cs_n, .sd_o, .sd_oe, .sd_i,
-    .sck1(), .cs1_n(), .sd1_o(), .sd1_oe(), .sd1_i(4'd0), .dbg_port_busy());
+    .dbg_port_busy());
 
   qspi_pmod #(.T_SCK_OUT(T_SCK_OUT), .T_CS_OUT(T_CS_OUT), .T_SD_OUT(T_SD_OUT), .T_SD_IN(T_SD_IN),
               .DELAY_MODE(DELAY_MODE), .VERBOSE(1)) pmod (.sck, .cs_n, .sd_o, .sd_oe, .sd_i);

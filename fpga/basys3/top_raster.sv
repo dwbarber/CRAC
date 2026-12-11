@@ -59,14 +59,14 @@ module top_raster #(
     .clk(clk_core), .rst_n(rst_core_n),
     .sck_div, .sample_dly, .cs_gap(4'd1), .burst_cap(8'd0), .flash_quad(1'b0), .cap_eff,
     .req_valid(m_valid), .req_ready(m_ready), .req_we(m_we), .req_addr(m_addr), .req_len(m_len),
-    .wdata(m_wdata), .wready(m_wready), .rdata(m_rdata), .rdata1(), .rvalid(m_rvalid), .rvalid_bus1(), .done(m_done),
+    .wdata(m_wdata), .wready(m_wready), .rdata(m_rdata), .rvalid(m_rvalid), .done(m_done),
     .raw_go(1'b0), .raw_cs(2'd0), .raw_cmd(8'd0), .raw_cmd_q(1'b0),
     .raw_addr_en(1'b0), .raw_addr_q(1'b0), .raw_mode_en(1'b0), .raw_data_q(1'b0),
     .raw_we(1'b0), .raw_addr(24'd0), .raw_mode(8'd0), .raw_dummy(4'd0),
     .raw_nbytes(3'd0), .raw_tx(32'd0), .raw_rx, .raw_busy,
     .mem_ready, .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
     .sck, .cs_n, .sd_o, .sd_oe, .sd_i,
-    .sck1(), .cs1_n(), .sd1_o(), .sd1_oe(), .sd1_i(4'd0), .dbg_port_busy());
+    .dbg_port_busy());
 
   // ---------------- Front / back buffer swap at vsync
   logic front, swap_pending, frame_done, swap_ack, front_next, evt_vsync;
@@ -97,8 +97,6 @@ module top_raster #(
     .chunk(7'd16), .wm(7'd48),
     .pal_wr_en(1'b0), .pal_wr_idx(4'd0), .pal_wr_data(6'd0),
     .pal_lo_wr_en(1'b0), .pal_lo_wr_idx(4'd0), .pal_lo_wr_data(6'd0),
-    .ovl_en(1'b0), .ovl_key(2'd0), .ovl_map(16'd0), .ovl_base(18'd0), .ovl_y0(8'd0), .ovl_h(8'd0),
-    .ovl_underrun_evt(), .ovl_frame_on(), .ovl_running(),
     .vsync_evt(evt_vsync), .underrun_count,
     .req_valid(m_valid[0]), .req_ready(m_ready[0]), .req_we(d_we), .req_addr(d_addr), .req_len(d_len),
     .rvalid(m_rvalid[0]), .rdata(m_rdata), .done(m_done[0]),
