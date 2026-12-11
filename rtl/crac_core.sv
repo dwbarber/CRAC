@@ -13,7 +13,6 @@ module crac_core #(
   parameter bit PERF_EN       = 1'b0,
   parameter bit TEX_CACHE_EN  = 1'b0,
   parameter bit PSRAM_BUS2_EN = 1'b0,
-  parameter bit ANIM_EN       = 1'b0,
   parameter bit CMDPROC_EN    = 1'b0,
   parameter bit COPY_EN       = 1'b0,
   parameter bit COMPUTE_EN    = 1'b0,
@@ -107,9 +106,9 @@ module crac_core #(
   logic [1:0]  raster_opt, disp_opt;
   logic        tex_tiled_en;
   logic [20:0] screendoor;
-  logic        perf_wr, anim_wr;
-  logic [11:0] perf_addr, anim_addr;
-  logic [31:0] perf_wdata, perf_rdata, anim_wdata, anim_rdata;
+  logic        perf_wr;
+  logic [11:0] perf_addr;
+  logic [31:0] perf_wdata, perf_rdata;
   logic        evt_vsync, evt_frame_done, evt_underrun;
   logic [15:0] underrun_count, ram_a_id, ram_b_id;
   logic [23:0] flash_jedec;
@@ -159,15 +158,13 @@ module crac_core #(
     assign unused_cp_arb = ^{cp_csr_req, cp_csr_we, cp_csr_addr, cp_csr_wdata};
   end endgenerate
 
-  crac_csr #(.SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN), .TEX_CACHE_EN(TEX_CACHE_EN),
-             .ANIM_EN(ANIM_EN)) u_csr (.clk(clk_core), .rst_n(rst_core_n),
+  crac_csr #(.SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN), .TEX_CACHE_EN(TEX_CACHE_EN)) u_csr (.clk(clk_core), .rst_n(rst_core_n),
     .req(s_csr_req), .gnt(s_csr_gnt), .we(s_csr_we), .addr(s_csr_addr), .wdata(s_csr_wdata),
     .rvalid(s_csr_rvalid), .rdata(s_csr_rdata),
     .ctrl, .sck_div, .sample_dly, .burst_cap, .scan_chunk, .scan_wm, .cs_gap,
     .fb0_base, .fb1_base, .z_base, .feed_base, .feed_cfg, .pal_wr_en, .pal_wr_idx, .pal_wr_data,
     .pal_lo_wr_en, .pal_lo_wr_idx, .pal_lo_wr_data, .raster_opt, .tex_tiled_en, .disp_opt, .screendoor,
     .perf_wr, .perf_addr, .perf_wdata, .perf_rdata,
-    .anim_wr, .anim_addr, .anim_wdata, .anim_rdata,
     .push_valid, .push_data, .push_ready, .irq(csr_irq), .shader_prog, .shader_len, .frame_lsb,
     .status, .evt_vsync, .evt_frame_done, .evt_underrun, .underrun_count, .raster_cycles, .cap_eff,
     .flash_jedec, .flash_sr1, .flash_sr2, .ram_a_id, .ram_b_id,
@@ -290,27 +287,6 @@ module crac_core #(
   assign m_p3_rdata = (PSRAM_BUS2_EN && m_rvalid_b1[3]) ? m_rdata1 : m_rdata;
   assign m_p4_rdata = (PSRAM_BUS2_EN && m_rvalid_b1[4]) ? m_rdata1 : m_rdata;
   assign mem_rdata  = m_p4_rdata;
-
-  logic        anim_scene_ovr, anim_scene_sel;
-  logic [24:0] anim_model_off;
-  logic signed [15:0] anim_pos_dx, anim_pos_dy;
-  logic [7:0]  anim_scroll_u, anim_scroll_v;
-  generate if (ANIM_EN) begin : g_anim
-    anim_ctrl u_anim (
-      .clk(clk_core), .rst_n(rst_core_n),
-      .csr_wr(anim_wr), .csr_addr(anim_addr), .csr_wdata(anim_wdata), .csr_rdata(anim_rdata),
-      .evt_frame_done(evt_frame_done), .pad_btn, .pad_present,
-      .scene_ovr(anim_scene_ovr), .scene_sel(anim_scene_sel),
-      .model_off(anim_model_off), .pos_dx(anim_pos_dx), .pos_dy(anim_pos_dy),
-      .scroll_u(anim_scroll_u), .scroll_v(anim_scroll_v));
-  end else begin : g_noanim
-    assign anim_rdata = 32'd0;
-    assign anim_scene_ovr = 1'b0; assign anim_scene_sel = 1'b0;
-    assign anim_model_off = 25'd0; assign anim_pos_dx = 16'sd0; assign anim_pos_dy = 16'sd0;
-    assign anim_scroll_u = 8'd0; assign anim_scroll_v = 8'd0;
-    logic unused_anim;
-    assign unused_anim = ^{anim_wr, anim_addr, anim_wdata};
-  end endgenerate
 
   // Front/back framebuffer swap at vsync
   logic front, swap_pending, frame_done, swap_ack, front_next;
@@ -463,7 +439,7 @@ module crac_core #(
     obj_walker u_walker (
       .clk(clk_core), .rst_n(rst_core_n), .en(run && !ctrl[1] && geom_sel && walker_sel),
       .busy(walker_busy), .geom_owns_p2(w_geom_owns_p2),
-      .obj_count, .table_sel_cur(anim_scene_ovr ? anim_scene_sel : table_sel_cur), .table_base0, .table_base1,
+      .obj_count, .table_sel_cur(table_sel_cur), .table_base0, .table_base1,
       .walk_wr(w_walk_wr), .walk_idx(w_walk_idx), .walk_wdata(w_walk_wdata),
       .obj_visible, .obj_ntri,
       .obj_start(w_obj_start), .obj_frame_begin(w_obj_frame_begin), .obj_done(g_obj_done),
@@ -477,9 +453,9 @@ module crac_core #(
       .obj_en(obj_block_en || walker_owns), .obj_ext_ctrl(walker_owns),
       .obj_start(w_obj_start), .obj_frame_begin(walker_owns ? w_obj_frame_begin : 1'b1), .obj_emit_eof(!walker_owns),
       .obj_done(g_obj_done),
-      .obj_model_base(obj_model_base + anim_model_off), .obj_ntri, .obj_visible, .obj_pad_en, .obj_spin_en,
+      .obj_model_base(obj_model_base), .obj_ntri, .obj_visible, .obj_pad_en, .obj_spin_en,
       .obj_gouraud_ovr, .obj_textured, .obj_pal_ovr, .obj_pal_offset,
-      .obj_pos_x(obj_pos_x + anim_pos_dx), .obj_pos_y(obj_pos_y + anim_pos_dy), .obj_pos_z, .obj_scale,
+      .obj_pos_x(obj_pos_x), .obj_pos_y(obj_pos_y), .obj_pos_z, .obj_scale,
       .obj_ax, .obj_ay, .obj_sp_ax, .obj_sp_ay,
       .reg_wr(g_reg_wr), .reg_idx(x_addr[5:2]), .reg_wdata(x_wdata), .reg_rdata(g_reg_rdata),
       .pad_btn, .pad_present, .rf_full(rfifo_full), .push(g_push), .push_data(g_push_data),
@@ -566,7 +542,7 @@ module crac_core #(
     tex_fetch #(.TEX_CACHE_EN(TEX_CACHE_EN), .MIPMAP_EN(MIPMAP_EN)) u_tex (
       .clk(clk_core), .rst_n(rst_core_n), .frame_clear(tex_frame_clr), .tiled_en(tex_tiled_en),
       .req_valid(tex_req_v), .tex_base(obj_tex_base),
-      .req_u(tex_u + anim_scroll_u), .req_v(tex_v + anim_scroll_v), .req_lod(tex_lod),
+      .req_u(tex_u), .req_v(tex_v), .req_lod(tex_lod),
       .resp_valid(tex_resp_v), .texel_data(tex_data), .busy(tex_busy),
       .m_req_valid(t_m_valid), .m_req_ready(t_m_ready), .m_req_addr(t_m_addr), .m_req_len(t_m_len),
       .m_rvalid(t_m_rvalid), .m_rdata(m_p4_rdata), .m_done(t_m_done)

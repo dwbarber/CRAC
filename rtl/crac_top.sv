@@ -15,7 +15,6 @@ module crac_top #(
   parameter bit PERF_EN       = 1'b0,
   parameter bit TEX_CACHE_EN  = 1'b0,
   parameter bit PSRAM_BUS2_EN = 1'b0,
-  parameter bit ANIM_EN       = 1'b0,
   parameter bit CMDPROC_EN    = 1'b0,
   parameter bit COPY_EN       = 1'b0,
   parameter bit COMPUTE_EN    = 1'b0,
@@ -120,7 +119,6 @@ module crac_top #(
   localparam bit P_PERF       = PERF_EN       | ST_C;
   localparam bit P_TEX_CACHE  = TEX_CACHE_EN  | ST_C;
   localparam bit P_MIPMAP     = MIPMAP_EN     | ST_C;
-  localparam bit P_ANIM       = ANIM_EN       | ST_C;
   localparam bit P_CMDPROC    = CMDPROC_EN    | ST_D;
   localparam bit P_COPY       = COPY_EN       | ST_D;
   localparam bit P_OVERLAY    = OVERLAY_EN    | ST_D;
@@ -136,7 +134,7 @@ module crac_top #(
   crac_core #(.F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .ASSERT_NO_UNDERRUN(ASSERT_NO_UNDERRUN),
               .SHADER_EN(SHADER_EN), .GEOM_EN(GEOM_EN), .STAGE_B_EN(STAGE_B_EN),
               .PAL_RGB_BITS(PAL_RGB_BITS), .SCREENDOOR_EN(P_SCREENDOOR), .PERF_EN(P_PERF),
-              .TEX_CACHE_EN(P_TEX_CACHE), .PSRAM_BUS2_EN(P_BUS2), .ANIM_EN(P_ANIM),
+              .TEX_CACHE_EN(P_TEX_CACHE), .PSRAM_BUS2_EN(P_BUS2), 
               .CMDPROC_EN(P_CMDPROC), .COPY_EN(P_COPY), .COMPUTE_EN(P_COMPUTE), .TENSOR_EN(P_TENSOR), .RT_EN(P_RT),
               .SHADER_MT_EN(P_SHADER_MT), .MIPMAP_EN(P_MIPMAP), .RT_FRAME_EN(P_RT_FRAME),
               .OVERLAY_EN(P_OVERLAY), .OVL_BPP(P_OVL_BPP), .OVL_REPLAY(OVL_REPLAY)) u_core (

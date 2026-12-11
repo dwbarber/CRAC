@@ -45,11 +45,6 @@
 #define CRAC_CSR_PERF_LINK_P2     0x1DCu
 #define CRAC_CSR_PERF_LINK_P3     0x1E0u
 #define CRAC_CSR_PERF_LINK_P4     0x1E4u
-#define CRAC_CSR_ANIM_CTRL        0x1E8u  /* [0]=pad_scene, [1]=flipbook, [2]=bounce, [3]=tex_scroll, [4]=clr(W1P), [15:8]=scene(RO), [23:16]=fb_idx(RO) */
-#define CRAC_CSR_ANIM_VEL         0x1ECu  /* [15:0]=vx(s16), [31:16]=vy(s16) */
-#define CRAC_CSR_ANIM_BOUNDS      0x1F0u  /* [15:0]=bx(u16), [31:16]=by(u16) */
-#define CRAC_CSR_ANIM_FLIPBOOK    0x1F4u  /* [15:0]=stride_256, [23:16]=nframes, [31:24]=period */
-#define CRAC_CSR_ANIM_TEX_SCROLL  0x1F8u  /* [7:0]=du(s8), [15:8]=dv(s8), [23:16]=cur_u(RO), [31:24]=cur_v(RO) */
 #define CRAC_CSR_PARTNER_BASE     0x200u  /* 0x200-0x2FF: geometry/boot/object registers */
 #define CRAC_CSR_GEOM_CTRL        0x200u  /* [0] spin_en [1] pad_en */
 #define CRAC_CSR_MODEL_BASE       0x204u

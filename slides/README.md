@@ -69,5 +69,4 @@ python slides/standalone.py preview [--only ids]   # GIFs of the live slides in 
 python slides/standalone.py flash -p PORT          # Write to board (--full rewrites everything)
 ```
 The bitstream itself (only when the RTL changes): `SLIDES=1 make bit TOP=top_gpu STAGE=3`.
-Stage C UV scroll is off by default on the board (`[standalone] stage_c_scroll = true`); its textured
-objects tumble (`[standalone] stage_c_tumble = false` to spin them about y only).
+Stage C textured objects tumble (`[standalone] stage_c_tumble = false` to spin them about y only).

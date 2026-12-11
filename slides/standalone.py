@@ -52,7 +52,7 @@ R = {"CTRL": 0x008, "STATUS": 0x00C, "FRAME_COUNT": 0x018, "VSYNC_COUNT": 0x01C,
      "FB0_BASE": 0x060, "FB1_BASE": 0x064, "FEED_BASE": 0x06C, "FEED_CFG": 0x070, "PORT3_ADDR": 0x080,
      "PORT3_WDATA": 0x084, "PORT3_RDATA": 0x088, "PORT3_CTRL": 0x08C, "RASTER_PUSH": 0x0A0, "PALETTE0": 0x0C0,
      "RASTER_OPT": 0x164, "DISP_OPT": 0x168, "SCREENDOOR": 0x16C, "PALETTE_LO0": 0x180,
-     "PERF_CTRL": 0x1C0, "ANIM_CTRL": 0x1E8, "OBJ_CTRL": 0x260, "MIP_CTRL": 0x3A0}
+     "PERF_CTRL": 0x1C0, "OBJ_CTRL": 0x260, "MIP_CTRL": 0x3A0}
 CTRL_STOP, CTRL_FLUSH = 0x00FF_0034, 0x00FF_0036
 GEOM_EN, ST_RASTER_BUSY, ST_GEOM_BUSY = 1 << 10, 1 << 1, 1 << 8
 
@@ -113,7 +113,7 @@ def quiesce_ops():
                    wr("CTRL", CTRL_FLUSH) + wr("RASTER_PUSH", 0x2000_0000)
                    + waitclr("STATUS", ST_RASTER_BUSY, 2.0) + wr("CTRL", CTRL_STOP))
     for a, v in [("RASTER_OPT", 0), ("DISP_OPT", 0), ("SCREENDOOR", 0), ("MIP_CTRL", 0),
-                 ("ANIM_CTRL", 0x10), ("ANIM_CTRL", 0), ("PERF_CTRL", 0x2), ("PERF_CTRL", 0)]:
+                 ("PERF_CTRL", 0x2), ("PERF_CTRL", 0)]:
         ops += wr(a, v)
     return ops
 
@@ -359,8 +359,6 @@ def live_demo_ops(deck, i, rec):
     sh.opts = {"dither2x2": sh.st.get("dither2x2", False)}
     with stage_c_tumble(deck):
         sh.upload_demo()
-    if sh.st.get("scene") == "stage_c" and not deck.get("standalone", {}).get("stage_c_scroll", False):
-        rec.wr("ANIM_CTRL", 0)          # UV scroll off: the board showed a texture band with it on (spin stays)
     rec.reveal()
     return rec.ops + [OP_END << 28]
 

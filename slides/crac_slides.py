@@ -1162,7 +1162,7 @@ class Show:
         # Reset Stage B-F optional controls (unimplemented CSRs on earlier bitstreams safely ignore writes)
         for a, v in [
             (R["RASTER_OPT"], 0), (R["DISP_OPT"], 0), (R["SCREENDOOR"], 0), (R["MIP_CTRL"], 0),
-            (R["ANIM_CTRL"], 0x10), (R["ANIM_CTRL"], 0), (R["PERF_CTRL"], 0x2), (R["PERF_CTRL"], 0),
+            (R["PERF_CTRL"], 0x2), (R["PERF_CTRL"], 0),
             (R["CP_CTRL"], 0x2), (R["CP_CTRL"], 0), (R["OVL_CTRL"], 0x0007_0300), (R["OVL_STATUS"], 0),
         ] + [(R["PALETTE_LO0"] + 4 * k, 0) for k in range(16)]:
             c.wr(a, v)
@@ -1249,11 +1249,11 @@ class Show:
         self.c.burst([("FB0_BASE", FB0_DEFAULT), ("FB1_BASE", FB1_DEFAULT)])
         img = image.stage_c_scene(spin=True, tiled=True)
         self.c.upload_scene_v2(img)
-        self.opts = {"tiled": True, "screendoor": True, "mipmap": True, "scroll": False, "softh": False}
+        self.opts = {"tiled": True, "screendoor": True, "mipmap": True, "softh": False}
         self._apply_stage_c_opts()
         self.c.wr("GEOM_CTRL", 0x3)
         self.mode = "demo"
-        self.msg = "live Stage C: tiled=1 mip=1 screendoor=1 (no UV scroll)"
+        self.msg = "live Stage C: tiled=1 mip=1 screendoor=1"
 
     def _apply_stage_c_opts(self):
         from cracmodel import image
@@ -1262,9 +1262,6 @@ class Show:
         self.c.wr("MIP_CTRL", image.STAGE_C_MIP_CFG if o.get("mipmap", True) else 0)
         self.c.set_raster_opt(tex_tiled=o.get("tiled", True))
         self.c.set_disp_opt(soft_h=o.get("softh", False))
-        self.c.wr("ANIM_TEX_SCROLL", 1)
-        self.c.wr("ANIM_CTRL", 0x18)
-        self.c.wr("ANIM_CTRL", 0x08 if o.get("scroll", False) else 0)
         self.msg = "Stage C: " + " ".join(f"{k}={int(v)}" for k, v in o.items())
 
     def _run_stage_d(self):

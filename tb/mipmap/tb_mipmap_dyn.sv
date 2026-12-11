@@ -1,4 +1,4 @@
-// tb_mipmap_dyn.sv: dynamic-input mipmap bench supporting runtime mip_cfg writes and anim scroll_u/v.
+// tb_mipmap_dyn.sv: dynamic-input mipmap bench supporting runtime mip_cfg writes.
 `timescale 1ns/1ps
 `default_nettype none
 module tb_mipmap_dyn #(
@@ -15,8 +15,6 @@ module tb_mipmap_dyn #(
 ) (
   input  wire logic       rst_n,
   input  wire logic [5:0] mip_cfg,
-  input  wire logic [7:0] scroll_u,
-  input  wire logic [7:0] scroll_v,
   output logic [31:0]     tex_px,
   output logic [31:0]     lod_px0,
   output logic [31:0]     lod_px1,
@@ -69,11 +67,10 @@ module tb_mipmap_dyn #(
   logic [24:0] m_req_addr;
   logic [7:0]  m_req_len, m_rdata;
 
-  // Matches crac_core.sv line 569: anim_scroll_u/v added mod-256 before tex_fetch LOD shift
   tex_fetch #(.TEX_CACHE_EN(TEX_CACHE_EN), .MIPMAP_EN(MIPMAP_EN)) u_tex (
     .clk, .rst_n, .frame_clear(tex_frame_clear), .tiled_en(TILED),
     .req_valid(tex_req_valid), .tex_base(TEX_BASE),
-    .req_u(tex_u + scroll_u), .req_v(tex_v + scroll_v), .req_lod(tex_lod),
+    .req_u(tex_u), .req_v(tex_v), .req_lod(tex_lod),
     .resp_valid(tex_resp_valid), .texel_data(tex_data), .busy(tex_busy),
     .m_req_valid, .m_req_ready, .m_req_addr, .m_req_len,
     .m_rvalid, .m_rdata, .m_done);

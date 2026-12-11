@@ -391,7 +391,7 @@ STAGE_C = 3     # crac_pkg::STAGE_C
 
 
 def test_chip_stage_c_profile_idle_matches_showcase():
-    """Stage C profile (screen-door, perf, tiled cache, mipmaps, animation built in) with every feature
+    """Stage C profile (screen-door, perf, tiled cache, mipmaps built in) with every feature
     CSR at reset: the texture showcase frames equal the parent's golden frames."""
     nf = 2
     img = image.tex_showcase_scene()

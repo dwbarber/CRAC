@@ -43,8 +43,7 @@ Basys 3 `top_gpu` (`make bit TOP=top_gpu STAGE=3`). `make lint` checks every sta
 ### Stage C: "Polished pixels" (`STAGE=3`, pad ring `chip_rgb444 #(.STAGE(3))`)
 Same fixed-function GPU with a better image, faster texturing and visibility into performance:
 screen-door transparency (`SCREENDOOR` 0x16C), RGB444 output (+6 pads), perf counters (0x1C0..0x1E4),
-4x4 tiled texture cache (`RASTER_OPT[2]`), per-triangle mipmaps (`MIP_CTRL` 0x3A0) and the animation
-controller.
+4x4 tiled texture cache (`RASTER_OPT[2]`), per-triangle mipmaps (`MIP_CTRL` 0x3A0).
 
 - Demo: `image.stage_c_scene()`: textured cube, pyramid and chip slab with 4-level mip chains, a receding
   mipmapped floor (LOD 0..3) and a screen-door glass slab, on the full chip:

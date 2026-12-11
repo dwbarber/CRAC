@@ -1,4 +1,4 @@
-"""Cocotb driver for dynamic mip_cfg mid-frame writes, anim scroll, and grazing-angle tests (T7)."""
+"""Cocotb driver for dynamic mip_cfg mid-frame writes and grazing-angle tests (T7)."""
 import json
 import os
 from pathlib import Path
@@ -11,13 +11,9 @@ async def run_mipmap_dyn(dut):
     init_cfg = int(os.environ.get("INIT_MIP_CFG", "0"))
     mid_cfg = int(os.environ.get("MID_MIP_CFG", str(init_cfg)))
     switch_at_px = int(os.environ.get("SWITCH_AT_PX", "-1"))
-    scroll_u = int(os.environ.get("SCROLL_U", "0"))
-    scroll_v = int(os.environ.get("SCROLL_V", "0"))
 
     dut.rst_n.value = 0
     dut.mip_cfg.value = init_cfg
-    dut.scroll_u.value = scroll_u & 0xFF
-    dut.scroll_v.value = scroll_v & 0xFF
     for _ in range(5):
         await RisingEdge(dut.clk)
     dut.rst_n.value = 1

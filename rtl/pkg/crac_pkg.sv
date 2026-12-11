@@ -91,11 +91,7 @@ package crac_pkg;
   localparam logic [11:0] CSR_PERF_LINK_P2     = 12'h1DC;
   localparam logic [11:0] CSR_PERF_LINK_P3     = 12'h1E0;
   localparam logic [11:0] CSR_PERF_LINK_P4     = 12'h1E4;
-  localparam logic [11:0] CSR_ANIM_CTRL        = 12'h1E8;  // [0]=pad_scene, [1]=flipbook, [2]=bounce, [3]=tex_scroll, [4]=clr(W1P), [15:8]=scene(RO), [23:16]=fb_idx(RO)
-  localparam logic [11:0] CSR_ANIM_VEL         = 12'h1EC;  // [15:0]=vx(s16), [31:16]=vy(s16)
-  localparam logic [11:0] CSR_ANIM_BOUNDS      = 12'h1F0;  // [15:0]=bx(u16), [31:16]=by(u16)
-  localparam logic [11:0] CSR_ANIM_FLIPBOOK    = 12'h1F4;  // [15:0]=stride_256, [23:16]=nframes, [31:24]=period
-  localparam logic [11:0] CSR_ANIM_TEX_SCROLL  = 12'h1F8;  // [7:0]=du(s8), [15:8]=dv(s8), [23:16]=cur_u(RO), [31:24]=cur_v(RO)
+  // 0x1E8..0x1F8: reserved (formerly the animation controller; do not reuse)
   localparam logic [11:0] CSR_PARTNER_BASE   = 12'h200;  // 0x200-0x2FF: geometry/boot/object registers
   localparam logic [11:0] CSR_GEOM_CTRL      = 12'h200;  // [0] spin_en [1] pad_en
   localparam logic [11:0] CSR_MODEL_BASE     = 12'h204;
@@ -177,7 +173,7 @@ package crac_pkg;
 
   // Chip iteration profiles (crac_top STAGE parameter). STAGE_NONE uses the individual *_EN parameters;
   // every named stage is a strict superset of the previous one and ORs its features onto those parameters.
-  //   C: screen-door, perf counters, tiled texture cache, mipmaps, animation (RGB444 via PAL_RGB_BITS=12)
+  //   C: screen-door, perf counters, tiled texture cache, mipmaps (RGB444 via PAL_RGB_BITS=12)
   //   D: C + command processor, copy/fill DMA, 1 bpp overlay (Croc CPU through crac_croc_top)
   //   E: D + compute, 2-thread compute, tensor MAC
   //   F: E + RT unit, RT frame mode, 2 bpp overlay (second PSRAM bus: build on crac_chip_core_bus2)

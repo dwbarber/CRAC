@@ -11,7 +11,6 @@ module crac_croc_top #(
   parameter bit          PERF_EN       = 1'b0,
   parameter bit          TEX_CACHE_EN  = 1'b0,
   parameter bit          PSRAM_BUS2_EN = 1'b0,
-  parameter bit          ANIM_EN       = 1'b0,
   parameter bit          CMDPROC_EN    = 1'b1,
   parameter bit          COPY_EN       = 1'b0,
   parameter bit          COMPUTE_EN    = 1'b0,
@@ -111,7 +110,7 @@ module crac_croc_top #(
     .F_CORE_MHZ(F_CORE_MHZ), .T_PU_US(T_PU_US), .BOOT_EN(BOOT_EN),
     .PAL_RGB_BITS(PAL_RGB_BITS), .SCREENDOOR_EN(SCREENDOOR_EN), .PERF_EN(PERF_EN),
     .TEX_CACHE_EN(TEX_CACHE_EN), .PSRAM_BUS2_EN(PSRAM_BUS2_EN),
-    .ANIM_EN(ANIM_EN), .CMDPROC_EN(CMDPROC_EN), .COPY_EN(COPY_EN), .COMPUTE_EN(COMPUTE_EN), .TENSOR_EN(TENSOR_EN), .RT_EN(RT_EN), .SHADER_MT_EN(SHADER_MT_EN), .MIPMAP_EN(MIPMAP_EN), .RT_FRAME_EN(RT_FRAME_EN),
+    .CMDPROC_EN(CMDPROC_EN), .COPY_EN(COPY_EN), .COMPUTE_EN(COMPUTE_EN), .TENSOR_EN(TENSOR_EN), .RT_EN(RT_EN), .SHADER_MT_EN(SHADER_MT_EN), .MIPMAP_EN(MIPMAP_EN), .RT_FRAME_EN(RT_FRAME_EN),
     .OVERLAY_EN(OVERLAY_EN), .OVL_BPP(OVL_BPP), .OVL_REPLAY(OVL_REPLAY), .STAGE(STAGE)
   ) u_gpu (
     .clk_core, .rst_core_n, .clk_pix, .rst_pix_n,

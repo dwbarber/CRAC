@@ -47,7 +47,7 @@ def status(dut):
 async def w1c_keeps_new_event(dut):
     cocotb.start_soon(Clock(dut.clk, 20, "ns").start())
     for sig in ("req", "we", "addr", "wdata", "evt_vsync", "evt_frame_done", "evt_underrun", "push_ready",
-                "perf_rdata", "anim_rdata", "status", "underrun_count", "raster_cycles", "cap_eff", "flash_jedec",
+                "perf_rdata", "status", "underrun_count", "raster_cycles", "cap_eff", "flash_jedec",
                 "flash_sr1", "flash_sr2", "ram_a_id", "ram_b_id", "p3_wr_ack", "p3_rd_ack", "p3_rd_data", "p3_busy",
                 "raw_rx", "raw_busy", "ext_rdata"):
         getattr(dut, sig).value = 0

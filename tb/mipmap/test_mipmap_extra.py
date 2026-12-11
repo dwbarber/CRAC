@@ -1,7 +1,6 @@
 """Extra corner-case tests for addon/16-mipmaps (T7):
 1. Mid-frame CSR_MIP_CTRL write behavior (sampled between triangles: no LOD change inside a triangle)
-2. LOD invariance & bit-exact sampling with anim_ctrl texture scroll enabled (aligned + unaligned wrap)
-3. Very large triangles at grazing angles (oversized off-screen vertices + extreme horizontal/vertical/diagonal slivers)
+2. Very large triangles at grazing angles (oversized off-screen vertices + extreme horizontal/vertical/diagonal slivers)
 """
 import json
 from pathlib import Path
@@ -25,7 +24,7 @@ SRCS_DYN = [
 
 
 def _run_dyn(name, words, chain, init_cfg, mid_cfg=None, switch_at_px=-1,
-             scroll_u=0, scroll_v=0, cache_en=0, tiled=False, jitter=0):
+             cache_en=0, tiled=False, jitter=0):
     def prep(b: Path):
         (b / "words.mem").write_text("\n".join(f"{w:08x}" for w in words) + "\n")
         (b / "tex.mem").write_text("\n".join(f"{x:02x}" for x in chain) + "\n")
@@ -34,8 +33,6 @@ def _run_dyn(name, words, chain, init_cfg, mid_cfg=None, switch_at_px=-1,
         INIT_MIP_CFG=init_cfg,
         MID_MIP_CFG=init_cfg if mid_cfg is None else mid_cfg,
         SWITCH_AT_PX=switch_at_px,
-        SCROLL_U=scroll_u,
-        SCROLL_V=scroll_v,
     )
     build = run(
         f"mipmap_extra_{name}",
@@ -108,64 +105,6 @@ def test_mid_frame_mip_ctrl_write_behavior(cache_en, tiled):
               (got == render_split(words, chain, 0, mip_cfg(1, 3, 0), k, tiled)[0]).all()]
     assert splits, "frame is not a per-triangle split of the two settings (LOD changed inside a triangle)"
     assert (got != ref_off).any() and (got != ref_on).any(), "expected mixed pre/post-switch frame"
-
-
-@pytest.mark.parametrize("cache_en,tiled", [(0, False), (1, True)])
-def test_mip_lod_with_anim_tex_scroll(cache_en, tiled):
-    """Verify anim_ctrl texture scroll (scroll_u, scroll_v) + mipmaps:
-    1. LOD selection histogram is completely invariant to UV scroll (scroll is constant offset).
-    2. Aligned scroll (multiples of 8 = 1<<3) matches np.roll'd mip chain bit-exact across all LODs.
-    3. Unaligned odd scroll (scroll_u=13, scroll_v=27) wraps mod-256 before LOD shift cleanly.
-    """
-    tex = checker_tex()
-    chain = mipmap.build_mip_chain(tex, tiled=tiled)[0]
-    words = receding_scene(scale=0.5)
-    cfg = mip_cfg(1, 3, 0)
-
-    # Baseline (no scroll)
-    _, st_base = _run_dyn(f"scroll0_c{cache_en}", words, chain, init_cfg=cfg, scroll_u=0, scroll_v=0,
-                          cache_en=cache_en, tiled=tiled)
-
-    # 1. Aligned scroll (32, 64) -> identical to rolling base texture by (-64, -32) before mip generation
-    su, sv = 32, 64
-    tex_rolled = np.roll(tex, shift=(-sv, -su), axis=(0, 1))
-    chain_rolled = mipmap.build_mip_chain(tex_rolled, tiled=tiled)[0]
-    want_rolled, _ = render_model(words, chain_rolled, cfg, tiled)
-
-    got_aligned, st_aligned = _run_dyn(
-        f"scroll_aln_c{cache_en}", words, chain, init_cfg=cfg, scroll_u=su, scroll_v=sv,
-        cache_en=cache_en, tiled=tiled, jitter=1,
-    )
-    assert_same(got_aligned, want_rolled, f"aligned scroll ({su},{sv}) cache={cache_en}")
-    assert st_aligned["lod_px"] == st_base["lod_px"], "LOD histogram must be invariant to tex scroll"
-    assert all(x > 0 for x in st_aligned["lod_px"])
-
-    # 2. Unaligned odd scroll (13, 27) across 8-bit wrap boundary -> verify LOD invariance and
-    #    exact match vs shifted-UV model (adding scroll<<8 to vertex U/V in Q8.8!).
-    #    Note: adding a constant multiple of 256 (scroll<<8) to every vertex U/V leaves du/dx, dv/dy
-    #    identical and shifts interpolated u8/v8 by +scroll mod 256!
-    su_odd, sv_odd = 13, 27
-    got_odd, st_odd = _run_dyn(
-        f"scroll_odd_c{cache_en}", words, chain, init_cfg=cfg, scroll_u=su_odd, scroll_v=sv_odd,
-        cache_en=cache_en, tiled=tiled, jitter=1,
-    )
-    assert st_odd["lod_px"] == st_base["lod_px"], "LOD histogram must be invariant to odd tex scroll"
-    # Verify non-zero difference vs un-scrolled frame (scroll actually shifted texels!)
-    want_unscrolled, _ = render_model(words, chain, cfg, tiled)
-    assert (got_odd != want_unscrolled).any(), "odd scroll should visibly shift rendered texels"
-    # Verify exact match with a model run whose texels are fetched via ((u + scroll) & 0xFF) >> lod
-    # by constructing a scrolled scene with UV shifted mod 65536 (safe when U,V + scroll<<8 < 65536;
-    # here receding_scene scale=0.5 has U <= 128<<8 and V <= 128<<8, so +13<<8 and +27<<8 never wrap 16-bit!).
-    words_shifted = []
-    for h_rec, vs in raster.split_frames(words)[0]:
-        vs_s = [
-            record.Vertex(v.x, v.y, v.z, v.i, (v.u + (su_odd << 8)) & 0xFFFF, (v.v + (sv_odd << 8)) & 0xFFFF)
-            for v in vs
-        ]
-        words_shifted += record.tri_words(h_rec, vs_s)
-    words_shifted.append(record.end_frame_word())
-    want_odd, _ = render_model(words_shifted, chain, cfg, tiled)
-    assert_same(got_odd, want_odd, f"odd scroll ({su_odd},{sv_odd}) cache={cache_en}")
 
 
 @pytest.mark.parametrize("cache_en,tiled", [(0, False), (1, True)])
