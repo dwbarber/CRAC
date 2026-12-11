@@ -46,7 +46,7 @@
 #define CRAC_CSR_PERF_LINK_P3     0x1E0u
 #define CRAC_CSR_PERF_LINK_P4     0x1E4u
 #define CRAC_CSR_PARTNER_BASE     0x200u  /* 0x200-0x2FF: geometry/boot/object registers */
-#define CRAC_CSR_GEOM_CTRL        0x200u  /* [0] spin_en [1] pad_en */
+#define CRAC_CSR_GEOM_CTRL        0x200u  /* [0] spin_en [1] pad_en [2] near_clip_en (NEAR_CLIP_EN=1) */
 #define CRAC_CSR_MODEL_BASE       0x204u
 #define CRAC_CSR_NTRI             0x208u
 #define CRAC_CSR_DIST             0x20Cu  /* Q8.8 */
@@ -56,6 +56,7 @@
 #define CRAC_CSR_GEOM_STAT        0x21Cu  /* RO {rejected, emitted} */
 #define CRAC_CSR_GEOM_CYCLES      0x220u  /* RO */
 #define CRAC_CSR_BOOT_STATUS      0x224u  /* RO {err[3:0], 3'b0, done} */
+#define CRAC_CSR_GEOM_ZNEAR       0x228u  /* Q8.8 near-plane Z (NEAR_CLIP_EN=1, default 0x0100) */
 #define CRAC_CSR_OBJ_W0           0x240u  /* model_base[24:0] */
 #define CRAC_CSR_OBJ_W1           0x244u  /* {pal_offset[7:0], flags[7:0], 4'b0, ntri[11:0]} */
 #define CRAC_CSR_OBJ_W2           0x248u  /* {pos_y[15:0], pos_x[15:0]} */
@@ -76,8 +77,8 @@
 #define CRAC_CSR_CP_FENCE         0x314u  /* [31:0]=last completed FENCE value (RO) */
 #define CRAC_CSR_IRQ_EXT_STATUS   0x318u  /* RW1C [0]=fence,[1]=dma,[2]=dispatch,[3]=mac,[4]=rt */
 #define CRAC_CSR_IRQ_EXT_EN       0x31Cu  /* RW [4:0] enable mask */
-#define CRAC_CSR_COPY_CTRL        0x320u  /* [0]=go(W1P),[1]=fill_mode,[2]=busy(RO),[3]=done(W1C) */
-#define CRAC_CSR_COPY_SRC         0x324u  /* 25-bit PSRAM src addr (COPY) or 32-bit pattern (FILL) */
+#define CRAC_CSR_COPY_CTRL        0x320u  /* [0]=go(W1P),[1]=fill_mode,[2]=busy(RO),[3]=done(W1C),[4]=err(W1C),[5]=flash_mode */
+#define CRAC_CSR_COPY_SRC         0x324u  /* 25-bit PSRAM/flash src addr (COPY/FLASH_COPY) or 32-bit pattern (FILL) */
 #define CRAC_CSR_COPY_DST         0x328u  /* 25-bit PSRAM dst addr */
 #define CRAC_CSR_COPY_LEN         0x32Cu  /* [19:0]=byte count */
 #define CRAC_CSR_COMP_CTRL        0x340u  /* [0]=go(W1P),[1]=busy(RO),[2]=done(W1C) */

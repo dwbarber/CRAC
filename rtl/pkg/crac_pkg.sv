@@ -93,7 +93,7 @@ package crac_pkg;
   localparam logic [11:0] CSR_PERF_LINK_P4     = 12'h1E4;
   // 0x1E8..0x1F8: reserved (formerly the animation controller; do not reuse)
   localparam logic [11:0] CSR_PARTNER_BASE   = 12'h200;  // 0x200-0x2FF: geometry/boot/object registers
-  localparam logic [11:0] CSR_GEOM_CTRL      = 12'h200;  // [0] spin_en [1] pad_en
+  localparam logic [11:0] CSR_GEOM_CTRL      = 12'h200;  // [0] spin_en [1] pad_en [2] near_clip_en (NEAR_CLIP_EN=1)
   localparam logic [11:0] CSR_MODEL_BASE     = 12'h204;
   localparam logic [11:0] CSR_NTRI           = 12'h208;
   localparam logic [11:0] CSR_DIST           = 12'h20C;  // Q8.8
@@ -103,6 +103,7 @@ package crac_pkg;
   localparam logic [11:0] CSR_GEOM_STAT      = 12'h21C;  // RO {rejected, emitted}
   localparam logic [11:0] CSR_GEOM_CYCLES    = 12'h220;  // RO
   localparam logic [11:0] CSR_BOOT_STATUS    = 12'h224;  // RO {err[3:0], 3'b0, done}
+  localparam logic [11:0] CSR_GEOM_ZNEAR     = 12'h228;  // Q8.8 near-plane Z (NEAR_CLIP_EN=1, default 0x0100)
   // Multi-object table & texture registers
   localparam logic [11:0] CSR_OBJ_W0         = 12'h240;  // model_base[24:0]
   localparam logic [11:0] CSR_OBJ_W1         = 12'h244;  // {pal_offset[7:0], flags[7:0], 4'b0, ntri[11:0]}
@@ -126,8 +127,8 @@ package crac_pkg;
   localparam logic [11:0] CSR_IRQ_EXT_STATUS = 12'h318;  // RW1C [0]=fence,[1]=dma,[2]=dispatch,[3]=mac,[4]=rt
   localparam logic [11:0] CSR_IRQ_EXT_EN     = 12'h31C;  // RW [4:0] enable mask
   // Copy/fill DMA engine (addon/11-copy-engine)
-  localparam logic [11:0] CSR_COPY_CTRL      = 12'h320;  // [0]=go(W1P),[1]=fill_mode,[2]=busy(RO),[3]=done(W1C)
-  localparam logic [11:0] CSR_COPY_SRC       = 12'h324;  // 25-bit PSRAM src addr (COPY) or 32-bit pattern (FILL)
+  localparam logic [11:0] CSR_COPY_CTRL      = 12'h320;  // [0]=go(W1P),[1]=fill_mode,[2]=busy(RO),[3]=done(W1C),[4]=err(W1C),[5]=flash_mode
+  localparam logic [11:0] CSR_COPY_SRC       = 12'h324;  // 25-bit PSRAM/flash src addr (COPY/FLASH_COPY) or 32-bit pattern (FILL)
   localparam logic [11:0] CSR_COPY_DST       = 12'h328;  // 25-bit PSRAM dst addr
   localparam logic [11:0] CSR_COPY_LEN       = 12'h32C;  // [19:0]=byte count
   // Compute dispatcher, LSU & 16-bit kernel core (addon/12-compute)

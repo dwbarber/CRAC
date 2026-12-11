@@ -99,7 +99,7 @@ reports:
 
 # Test groups: disjoint, together they are the whole suite (tb/pkg/test_test_groups.py checks).
 TEST_FAST   := model/tests tb/pkg tb/sync2 tb/async_fifo tb/raster_div tb/shader tb/feeder tb/geom \
-               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/perf tb/tex_fetch tb/psram_bus2 tb/cmdproc tb/croc tb/copy tb/client_mux tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap tb/overlay_csr tb/libcrac tb/csr_irq tb/slide_seq
+               tb/tools tb/fpga_constraints tb/qpi_phy tb/psram_model_smoke tb/perf tb/tex_fetch tb/psram_bus2 tb/cmdproc tb/croc tb/copy tb/client_mux tb/compute tb/tensor tb/rt tb/shader_mt tb/mipmap tb/overlay_csr tb/libcrac tb/csr_irq tb/slide_seq tb/near_clip
 TEST_MEM    := tb/psram_ctrl
 TEST_PIXEL  := tb/display tb/overlay tb/raster tb/fpga_top tb/simframe tb/top_raster tb/top_gpu
 TEST_SYSTEM := tb/core tb/fpga_full tb/rt_frame tb/fw_rt tb/fw_demo tb/croc_real
@@ -108,8 +108,9 @@ PYTEST      := $(PY) -m pytest -q -p no:warnings -rfE
 
 CROC_DIR    ?= $(firstword $(wildcard third_party/croc $(shell git rev-parse --git-common-dir 2>/dev/null)/../third_party/croc))
 
-.PHONY: test-fast test-mem test-pixel test-system test-chip test-gl test-mipmap test-rt-frame rt-frame-png test-overlay test-fw test-extra test-croc-real
-test-fast:   ; $(PYTEST) $(TEST_FAST)
+.PHONY: test-fast test-mem test-pixel test-system test-chip test-gl test-mipmap test-rt-frame rt-frame-png test-overlay test-fw test-extra test-croc-real test-near-clip
+test-fast:      ; $(PYTEST) $(TEST_FAST)
+test-near-clip: ; $(PYTEST) tb/near_clip model/tests/test_near_clip.py
 test-mem:    ; $(PYTEST) $(TEST_MEM)
 test-pixel:  ; $(PYTEST) $(TEST_PIXEL)
 test-system: ; $(PYTEST) $(TEST_SYSTEM)

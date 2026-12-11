@@ -30,6 +30,7 @@ module tb_copy_unit (
     .clk, .rst_n,
     .csr_wr, .csr_addr, .csr_wdata, .csr_rdata,
     .busy, .done_evt,
+    .flash_quad(1'b1), .fcopy_req(), .fcopy_ack(1'b1),
     .m_req_valid, .m_req_ready, .m_req_we, .m_req_addr, .m_req_len,
     .m_wdata, .m_wready, .m_rdata, .m_rvalid, .m_done
   );

@@ -23,7 +23,8 @@ module crac_core #(
   parameter bit RT_FRAME_EN   = 1'b0,
   parameter bit OVERLAY_EN    = 1'b0,
   parameter int OVL_BPP       = 2,          // overlay plane: 2 bpp (default) or 1 bpp
-  parameter bit OVL_REPLAY    = 1'b1        // 1: replay line register; 0: refetch (OVL_BPP=1 only)
+  parameter bit OVL_REPLAY    = 1'b1,       // 1: replay line register; 0: refetch (OVL_BPP=1 only)
+  parameter bit NEAR_CLIP_EN  = 1'b0
 ) (
   input  wire logic        clk_core,
   input  wire logic        rst_core_n,
@@ -57,6 +58,8 @@ module crac_core #(
   output logic             boot_wready,
   output logic             boot_rvalid,
   output logic             boot_mdone,
+  output logic             boot_fcopy_req,
+  input  wire logic        boot_fcopy_ack,
   output logic             mem_ready,
   // External spare port P4
   input  wire logic        p4_req_valid,
@@ -448,7 +451,7 @@ module crac_core #(
       .req_valid(w_req_valid), .req_ready(w_req_ready), .req_addr(w_req_addr), .req_len(w_req_len),
       .rdata(m_p2_rdata), .rvalid(w_rvalid), .done(w_done)
     );
-    geom_engine u_geom (.clk(clk_core), .rst_n(rst_core_n), .en(run && !ctrl[1] && geom_sel && !walker_owns),
+    geom_engine #(.NEAR_CLIP_EN(NEAR_CLIP_EN)) u_geom (.clk(clk_core), .rst_n(rst_core_n), .en(run && !ctrl[1] && geom_sel && !walker_owns),
       .busy(geom_busy),
       .obj_en(obj_block_en || walker_owns), .obj_ext_ctrl(walker_owns),
       .obj_start(w_obj_start), .obj_frame_begin(walker_owns ? w_obj_frame_begin : 1'b1), .obj_emit_eof(!walker_owns),
@@ -587,16 +590,18 @@ module crac_core #(
       .clk(clk_core), .rst_n(rst_core_n),
       .csr_wr(x_req && x_we && x_copy), .csr_addr(x_addr), .csr_wdata(x_wdata), .csr_rdata(copy_rdata),
       .busy(copy_busy), .done_evt(copy_done_evt),
+      .flash_quad(flash_quad), .fcopy_req(boot_fcopy_req), .fcopy_ack(boot_fcopy_ack),
       .m_req_valid(cpy_m_valid), .m_req_ready(cpy_m_ready), .m_req_we(cpy_m_we),
       .m_req_addr(cpy_m_addr), .m_req_len(cpy_m_len), .m_wdata(cpy_m_wdata),
       .m_wready(cpy_m_wready), .m_rdata(m_p4_rdata), .m_rvalid(cpy_m_rvalid), .m_done(cpy_m_done)
     );
   end else begin : g_nocopy
     assign copy_rdata = 32'd0; assign copy_busy = 1'b0; assign copy_done_evt = 1'b0;
+    assign boot_fcopy_req = 1'b0;
     assign cpy_m_valid = 1'b0; assign cpy_m_we = 1'b0; assign cpy_m_addr = 25'd0;
     assign cpy_m_len = 8'd0; assign cpy_m_wdata = 8'd0;
     logic unused_cpy;
-    assign unused_cpy = ^{cpy_m_ready, cpy_m_wready, cpy_m_rvalid, cpy_m_done};
+    assign unused_cpy = ^{cpy_m_ready, cpy_m_wready, cpy_m_rvalid, cpy_m_done, boot_fcopy_ack};
   end endgenerate
 
   // Compute unit (optional, off by default)
