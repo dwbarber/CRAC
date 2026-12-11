@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate fpga/basys3/scene_rom.sv from tests/scenes/*.txt for Phase 2A (top_raster).
+"""Generate fpga/basys3/scene_rom.sv from assets/scenes/*.txt for Phase 2A (top_raster).
 
 Uses scripts/ref_raster.py:parse_scene so the ROM words and clear colours are bit-exact
 with the simframe golden reference.
@@ -12,14 +12,14 @@ sys.path.insert(0, str(REPO / "scripts"))
 import ref_raster  # noqa: E402
 
 SCENES = [
-    ("one_tri",     REPO / "tests/scenes/one_tri.txt"),
-    ("shared_edge", REPO / "tests/scenes/shared_edge.txt"),
-    ("many",        REPO / "tests/scenes/many.txt"),
-    ("border",      REPO / "tests/scenes/border.txt"),
-    ("gradient",    REPO / "tests/scenes/gradient.txt"),
-    ("clip",        REPO / "tests/scenes/clip.txt"),
-    ("degenerate",  REPO / "tests/scenes/degenerate.txt"),
-    ("clear",       REPO / "tests/scenes/clear.txt"),
+    ("one_tri",     REPO / "assets/scenes/one_tri.txt"),
+    ("shared_edge", REPO / "assets/scenes/shared_edge.txt"),
+    ("many",        REPO / "assets/scenes/many.txt"),
+    ("border",      REPO / "assets/scenes/border.txt"),
+    ("gradient",    REPO / "assets/scenes/gradient.txt"),
+    ("clip",        REPO / "assets/scenes/clip.txt"),
+    ("degenerate",  REPO / "assets/scenes/degenerate.txt"),
+    ("clear",       REPO / "assets/scenes/clear.txt"),
 ]
 
 

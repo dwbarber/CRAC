@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 from common.run import REPO
 
-TOPS = [("fpga/basys3/crac_m1_1_top.sv", "fpga/basys3/crac_m1_1.xdc"),
-        ("fpga/basys3/crac_fpga_top.sv", "fpga/basys3/crac_fpga.xdc"),
-        ("fpga/basys3/top_raster.sv", "constraints/basys3_raster.xdc"),
-        ("fpga/basys3/top_gpu.sv", "constraints/basys3.xdc")]
+TOPS = [("fpga/basys3/crac_m1_1_top.sv", "fpga/basys3/constraints/crac_m1_1.xdc"),
+        ("fpga/basys3/crac_fpga_top.sv", "fpga/basys3/constraints/crac_fpga.xdc"),
+        ("fpga/basys3/top_raster.sv", "fpga/basys3/constraints/basys3_raster.xdc"),
+        ("fpga/basys3/top_gpu.sv", "fpga/basys3/constraints/basys3.xdc")]
 
 def sv_ports(path):
     """{name: width or None (scalar)} of the module's ANSI port list. [0:0] is a 1-bit vector."""

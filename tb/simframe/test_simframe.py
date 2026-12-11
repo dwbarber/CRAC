@@ -19,7 +19,7 @@ from common.run import REPO
 sys.path.insert(0, str(REPO / "scripts"))
 import ref_raster  # noqa: E402
 
-SCENES = REPO / "tests" / "scenes"
+SCENES = REPO / "assets" / "scenes"
 OUT = REPO / "build" / "simframe_pytest"
 
 

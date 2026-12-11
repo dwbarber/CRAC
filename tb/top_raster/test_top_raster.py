@@ -55,7 +55,7 @@ def check_frame(frame_ppm: Path, scene_name: str, outdir: Path) -> None:
     subprocess.run([sys.executable, str(REPO / "scripts/ppm2png.py"), str(outdir)], check=True)
     subprocess.run(
         [sys.executable, str(REPO / "scripts/ref_raster.py"),
-         str(REPO / "tests/scenes" / f"{scene_name}.txt"), str(outdir)],
+         str(REPO / "assets/scenes" / f"{scene_name}.txt"), str(outdir)],
         check=True,
     )
     png = frame_ppm.with_suffix(".png")

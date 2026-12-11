@@ -15,17 +15,17 @@ This experimental `visual-quality` branch includes the complete multi-object + 4
 | File / Target | Purpose |
 |---|---|
 | `Makefile` | Top-level lint, pytest groups (`test-fast`, `test-mem`, `test-pixel`, `test-system`, `test-chip`, `test-gl`), `vsim`, `golden`, `simframe`/`framecheck*`, and Vivado `project`/`bit`/`prog`/`reports` targets |
-| `simframe.ps1` | PowerShell wrapper forwarding `simframe`, `framegolden`, `framecheck`, and `framecheck-all` to WSL Ubuntu `make` |
+| `scripts/windows/simframe.ps1` | PowerShell wrapper forwarding `simframe`, `framegolden`, `framecheck`, and `framecheck-all` to WSL Ubuntu `make` |
 | `scripts/simframe.py` | End-to-end VGA frame capture (`backdoor` Icarus+APS6404L or `scanout` Verilator+`qspi_fake`) and golden comparison |
 | `scripts/ref_raster.py` | Renders a scene `.txt` via the Python golden model into `golden_fb.png` (320x240) and `golden.png` (640x480) |
 | `scripts/framediff.py` | Pixel-exact image diff generator (`diff.png` / `diff_fb.png`) |
 | `scripts/ppm2png.py` | Converts simulator PPM frame dumps to PNG |
-| `scripts/gen_scene_rom.py` | Generates `fpga/basys3/scene_rom.sv` from the 8 scenes in `tests/scenes/` |
-| `scripts/vq_preview.py` | Renders before/after visual-quality comparison previews (`sim/frames/visual_quality/`) |
-| `scripts/b0_report.py` | Runs Python arbiter and 4 bpp texture-cache bandwidth simulations |
-| `scripts/create_project.tcl` | Vivado batch script creating a GUI `.xpr` in `build/vivado/` for `TOP=top_raster\|top_gpu` |
-| `scripts/build.tcl` | Vivado non-project synth/place/route/bitstream flow (`build/reports/<TOP>/` + `.bit`) |
-| `scripts/program.tcl` | Vivado hardware manager bitstream programmer for Basys 3 |
+| `scripts/gen_scene_rom.py` | Generates `fpga/basys3/scene_rom.sv` from the 8 scenes in `assets/scenes/` |
+| `scripts/analysis/vq_preview.py` | Renders before/after visual-quality comparison previews (`sim/frames/visual_quality/`) |
+| `scripts/analysis/b0_report.py` | Runs Python arbiter and 4 bpp texture-cache bandwidth simulations |
+| `fpga/scripts/create_project.tcl` | Vivado batch script creating a GUI `.xpr` in `build/vivado/` for `TOP=top_raster\|top_gpu` |
+| `fpga/scripts/build.tcl` | Vivado non-project synth/place/route/bitstream flow (`build/reports/<TOP>/` + `.bit`) |
+| `fpga/scripts/program.tcl` | Vivado hardware manager bitstream programmer for Basys 3 |
 | `tools/load_model.py` | Self-contained loader/previewer for bundled `suzanne`, `mario`, `stage_b_demo`, and 9 built-in procedural models with all visual-quality knobs |
 | `tools/render_model.py` | General-purpose loader/previewer for custom `.obj`/`.stl`/`.blend` files (and `--texture` / `--stage-b-demo`) |
 | `tools/crac_uart.py` | 1 Mbaud UART CSR bridge client (`ids`, `status`, `rd`/`wr`, `soak`, `sweep`, `shader`, `upload-model`, `flash-image`, `demo`, `geom`, `pose`) |
@@ -91,7 +91,7 @@ Stage E plus the ray-tracing unit with RT frame mode, the overlay back at 2 bpp 
 make lint             # Verilator -Wall, Icarus compile, and Yosys parse across all RTL/chip/FPGA tops
 make test-fast        # Fast unit & model tests (model, pkg, sync2, async_fifo, div, shader, feeder, geom, phy, etc.)
 make test-pixel       # Display, raster, fpga_top, simframe, top_raster, and top_gpu tests
-make framecheck-all   # Simulates all tests/scenes/*.txt and compares against golden PNGs
+make framecheck-all   # Simulates all assets/scenes/*.txt and compares against golden PNGs
 ```
 
 Additional test targets: `make test-mem`, `make test-system`, `make test-chip`, `make vsim`, `make test`, `make test-gl`.

@@ -3,12 +3,12 @@
 
 usage: simframe.py sim|golden|check <scene.txt> [--mode backdoor|scanout|both] [--sim auto|icarus|verilator]
                    [--frames N] [--corner max|min] [--out sim/frames]
-       simframe.py check-all [--scenes tests/scenes] [same options]
+       simframe.py check-all [--scenes assets/scenes] [same options]
 
   sim     build (cached) + simulate, convert PPM -> PNG          -> fb_000.png / frame_000.png
   golden  scripts/ref_raster.py                                    -> golden.png, golden_fb.png
   check   sim + golden + scripts/framediff.py                      -> diff.png (+ diff_fb.png), PASS/FAIL
-  check-all  check every tests/scenes/*.txt, then a summary table (exit 1 if any FAIL)
+  check-all  check every assets/scenes/*.txt, then a summary table (exit 1 if any FAIL)
 
 Simulators, --sim auto:
   backdoor -> Icarus 12 + APS6404L timing model (tb_simframe -DTIMING_MODEL), corner max /
@@ -192,7 +192,7 @@ def main(argv=None):
     ap.add_argument("--frames", type=int, default=1)
     ap.add_argument("--corner", default="max", choices=["max", "min"])
     ap.add_argument("--out", default=str(REPO / "sim" / "frames"))
-    ap.add_argument("--scenes", default=str(REPO / "tests" / "scenes"))
+    ap.add_argument("--scenes", default=str(REPO / "assets" / "scenes"))
     a = ap.parse_args(argv)
     if a.cmd == "check-all":
         scenes = sorted(Path(a.scenes).glob("*.txt"))

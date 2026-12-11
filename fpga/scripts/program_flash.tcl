@@ -1,6 +1,6 @@
 # Write the bitstream into the Basys 3's on-board SPI configuration flash so the FPGA loads it at power-up.
-# Usage: vivado -mode batch -nojournal -nolog -source scripts/program_flash.tcl -tclargs <top>
-# Needs: 'make bit TOP=<top>' done with the SPIx4 config properties in the XDC (see constraints/*.xdc),
+# Usage: vivado -mode batch -nojournal -nolog -source fpga/scripts/program_flash.tcl -tclargs <top>
+# Needs: 'make bit TOP=<top>' done with the SPIx4 config properties in the XDC (see fpga/basys3/constraints/*.xdc),
 #        board powered, USB-JTAG connected. For power-up boot set jumper JP1 to QSPI afterwards.
 set top [expr {$argc > 0 ? [lindex $argv 0] : "top_gpu"}]
 set bit [file normalize "build/vivado/$top.bit"]

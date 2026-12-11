@@ -1,5 +1,5 @@
 # Vivado non-project build for the M1.1 bitstream (run from the repo root):
-#   make golden && vivado -mode batch -source fpga/basys3/build.tcl
+#   make golden && vivado -mode batch -source fpga/scripts/build_m1_1.tcl
 # Output: build/fpga/crac_m1_1.bit plus timing/utilization reports.
 set part xc7a35tcpg236-1
 set out  build/fpga
@@ -10,7 +10,7 @@ read_verilog -sv [list \
   rtl/display/pix_out.sv rtl/display/scanout_dma.sv rtl/display/display_top.sv \
   fpga/bram/mem_rom.sv fpga/basys3/clocks.sv fpga/basys3/crac_m1_1_top.sv]
 read_mem build/golden/testfb.mem
-read_xdc fpga/basys3/crac_m1_1.xdc
+read_xdc fpga/basys3/constraints/crac_m1_1.xdc
 synth_design -top crac_m1_1_top -part $part
 opt_design
 place_design

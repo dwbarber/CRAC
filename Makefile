@@ -66,7 +66,7 @@ golden:
 # ---------------------------------------------------------------- simframe
 # VGA frame capture + golden-image check. Backdoor = Icarus + APS6404L timing model,
 # scanout = Verilator + qspi_fake. Output: sim/frames/<scene>/ (gitignored).
-SCENE  ?= tests/scenes/one_tri.txt
+SCENE  ?= assets/scenes/one_tri.txt
 MODE   ?= both
 SIM    ?= auto
 FRAMES ?= 1
@@ -79,18 +79,18 @@ framecheck:     ; $(PY) scripts/simframe.py check $(SCENE) $(SF_OPTS)
 framecheck-all: ; $(PY) scripts/simframe.py check-all $(SF_OPTS)
 
 fpga: golden
-	vivado -mode batch -source fpga/basys3/build.tcl
-	vivado -mode batch -source fpga/basys3/build_full.tcl
+	vivado -mode batch -source fpga/scripts/build_m1_1.tcl
+	vivado -mode batch -source fpga/scripts/build_full.tcl
 
 TOP    ?= top_raster
 VIVADO ?= $(if $(shell command -v vivado 2>/dev/null),vivado,vivado.bat)
 STAGE  ?=
 SLIDES ?=
 .PHONY: project bit prog prog-flash reports
-project: ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/create_project.tcl -tclargs $(TOP)
-bit:     ; STAGE=$(STAGE) SLIDES=$(SLIDES) $(VIVADO) -mode batch -nojournal -nolog -source scripts/build.tcl -tclargs $(TOP)
-prog:    ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/program.tcl -tclargs $(TOP)
-prog-flash: ; $(VIVADO) -mode batch -nojournal -nolog -source scripts/program_flash.tcl -tclargs $(TOP)
+project: ; $(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/create_project.tcl -tclargs $(TOP)
+bit:     ; STAGE=$(STAGE) SLIDES=$(SLIDES) $(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/build.tcl -tclargs $(TOP)
+prog:    ; $(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/program.tcl -tclargs $(TOP)
+prog-flash: ; $(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/program_flash.tcl -tclargs $(TOP)
 reports:
 	@echo "=== $(TOP) reports (build/reports/$(TOP)) ==="
 	@grep -E -A 6 "Design Timing Summary|Clock Summary" build/reports/$(TOP)/timing.rpt || true

@@ -1,5 +1,5 @@
 # Create a Vivado project-mode project in build/vivado/<TOP>/<TOP>.xpr
-# Usage: vivado -mode batch -nojournal -nolog -source scripts/create_project.tcl -tclargs <top>
+# Usage: vivado -mode batch -nojournal -nolog -source fpga/scripts/create_project.tcl -tclargs <top>
 set top [expr {$argc > 0 ? [lindex $argv 0] : "top_raster"}]
 set part xc7a35tcpg236-1
 set proj_dir [file normalize "build/vivado/$top"]
@@ -27,7 +27,7 @@ if {$top eq "top_raster"} {
   set srcs [concat $srcs \
     [lsort [glob rtl/common/*.sv rtl/psram_ctrl/*.sv rtl/display/*.sv rtl/raster/*.sv]] \
     fpga/basys3/clocks.sv fpga/basys3/scene_rom.sv fpga/basys3/top_raster.sv]
-  set xdc constraints/basys3_raster.xdc
+  set xdc fpga/basys3/constraints/basys3_raster.xdc
 } else {
   set srcs [concat $srcs \
     [lsort [glob rtl/common/*.sv rtl/csr/*.sv rtl/psram_ctrl/*.sv rtl/display/*.sv \
@@ -35,7 +35,7 @@ if {$top eq "top_raster"} {
     rtl/crac_core.sv rtl/crac_top.sv \
     [lsort [glob fpga/uart/*.sv fpga/soak/*.sv]] \
     fpga/basys3/clocks.sv fpga/basys3/btn_pulse.sv fpga/basys3/btn_to_snes.sv fpga/basys3/seg7_fps.sv fpga/basys3/slide_seq.sv fpga/basys3/sw_flip.sv fpga/basys3/$top.sv]
-  set xdc constraints/basys3.xdc
+  set xdc fpga/basys3/constraints/basys3.xdc
 }
 
 add_files -norecurse $srcs

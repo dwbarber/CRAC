@@ -82,7 +82,7 @@ python3 tools/render_model.py path/to/mesh.obj --texture path/to/tex.png --tex-j
 Generate comparison images in `sim/frames/visual_quality/`:
 
 ```bash
-python3 scripts/vq_preview.py --step all   # choices: 1, 2, 3, 45, all
+python3 scripts/analysis/vq_preview.py --step all   # choices: 1, 2, 3, 45, all
 ```
 
 ### Golden Reference Artifacts
@@ -135,27 +135,27 @@ python3 -m pytest tb/raster -k bayer2
 
 ## 4. End-to-End VGA Frame Simulation (`simframe`)
 
-`simframe` compiles the RTL, renders scene `.txt` files from `tests/scenes/`, converts the simulator PPM output to PNG, renders the Python golden reference, and performs a pixel-exact diff.
+`simframe` compiles the RTL, renders scene `.txt` files from `assets/scenes/`, converts the simulator PPM output to PNG, renders the Python golden reference, and performs a pixel-exact diff.
 
 ### Linux / WSL Ubuntu
 
 ```bash
-# Run all scenes in tests/scenes/*.txt and check pixel-exact match against golden PNGs
+# Run all scenes in assets/scenes/*.txt and check pixel-exact match against golden PNGs
 make framecheck-all
 
 # Check a single scene
-make framecheck SCENE=tests/scenes/one_tri.txt
+make framecheck SCENE=assets/scenes/one_tri.txt
 
 # Simulate only (no diff) or generate golden PNGs only
-make simframe    SCENE=tests/scenes/gradient.txt
-make framegolden SCENE=tests/scenes/gradient.txt
+make simframe    SCENE=assets/scenes/gradient.txt
+make framegolden SCENE=assets/scenes/gradient.txt
 ```
 
 ### Optional `simframe` Variables
 
 | Variable | Values | Default | Description |
 |---|---|---|---|
-| `SCENE` | path to `.txt` | `tests/scenes/one_tri.txt` | Scene description file |
+| `SCENE` | path to `.txt` | `assets/scenes/one_tri.txt` | Scene description file |
 | `MODE` | `backdoor`, `scanout`, `both` | `both` | `backdoor` = Icarus + APS6404L timing model; `scanout` = Verilator + `qspi_fake`; `both` = both runs |
 | `SIM` | `auto`, `icarus`, `verilator` | `auto` | Simulator override |
 | `FRAMES` | integer | `1` | Number of frames to capture |
@@ -164,7 +164,7 @@ make framegolden SCENE=tests/scenes/gradient.txt
 Example with custom options:
 
 ```bash
-make framecheck SCENE=tests/scenes/many.txt MODE=backdoor CORNER=min
+make framecheck SCENE=assets/scenes/many.txt MODE=backdoor CORNER=min
 ```
 
 Outputs are written to `sim/frames/<scene_name>/`:
@@ -173,14 +173,14 @@ Outputs are written to `sim/frames/<scene_name>/`:
 - `diff_fb.png` & `diff.png` (mismatches highlighted in bright red)
 - `sim_backdoor.log` / `sim_scanout.log`
 
-### Windows PowerShell Wrapper (`simframe.ps1`)
+### Windows PowerShell Wrapper (`scripts/windows/simframe.ps1`)
 
-On Windows with WSL Ubuntu installed, use `simframe.ps1` to forward directly to WSL `make`:
+On Windows with WSL Ubuntu installed, use `scripts/windows/simframe.ps1` to forward directly to WSL `make`:
 
 ```powershell
-.\simframe.ps1 framecheck-all
-.\simframe.ps1 framecheck -Scene tests/scenes/one_tri.txt -Mode backdoor
-.\simframe.ps1 simframe -Scene tests/scenes/gradient.txt -Mode scanout -Frames 1
+.\scripts\windows\simframe.ps1 framecheck-all
+.\scripts\windows\simframe.ps1 framecheck -Scene assets/scenes/one_tri.txt -Mode backdoor
+.\scripts\windows\simframe.ps1 simframe -Scene assets/scenes/gradient.txt -Mode scanout -Frames 1
 ```
 
 ---
@@ -338,8 +338,8 @@ python3 tools/crac_uart.py -p <PORT> wr CTRL 0x00FF0435            # Write any C
 
 | Command | Purpose |
 |---|---|
-| `python3 scripts/b0_report.py` | Run Python arbiter & 4 bpp texture-cache bandwidth simulations |
-| `python3 scripts/gen_scene_rom.py` | Regenerate `fpga/basys3/scene_rom.sv` after modifying `tests/scenes/*.txt` |
+| `python3 scripts/analysis/b0_report.py` | Run Python arbiter & 4 bpp texture-cache bandwidth simulations |
+| `python3 scripts/gen_scene_rom.py` | Regenerate `fpga/basys3/scene_rom.sv` after modifying `assets/scenes/*.txt` |
 | `python3 tools/gen_sin_rom.py` | Regenerate `rtl/geom/sin_rom.sv` from `model/cracmodel/geom.py` |
 | `tools/fetch_third_party.sh` | Optionally fetch read-only upstream reference repositories into `third_party/` |
 | `make clean` | Remove `build/`, `sim_build/`, `results.xml`, `.pytest_cache/`, and `sim/frames/` |

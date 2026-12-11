@@ -1,5 +1,5 @@
 # Program Basys 3 (xc7a35t) via Vivado Hardware Manager
-# Usage: vivado -mode batch -nojournal -nolog -source scripts/program.tcl -tclargs <top>
+# Usage: vivado -mode batch -nojournal -nolog -source fpga/scripts/program.tcl -tclargs <top>
 set top [expr {$argc > 0 ? [lindex $argv 0] : "top_raster"}]
 set bit [file normalize "build/vivado/$top.bit"]
 if {![file exists $bit]} {
