@@ -1,0 +1,3 @@
+newmtl decals
+Kd 1 1 1
+map_Kd mario_tex.png

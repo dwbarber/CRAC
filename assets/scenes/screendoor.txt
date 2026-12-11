@@ -1,0 +1,26 @@
+# Screendoor transparency test scene:
+# 50% checker mask (0x5A5A) matching palette base 5 only.
+# Exercises: Gouraud dithered background (pal 9), see-through overlapping triangles (pal 5),
+# solid unselected triangles (pal 12), odd/even span starts, 1-pixel slivers, and x=319 clip.
+clear 0
+screendoor 0x5A5A 5
+
+# Dithered Gouraud background quad (pal 8..11, ramp_log2=1 -> 4 shades)
+gtri 20 20 300 20 300 220 30 220 240 8 1 1
+gtri 20 20 300 220 20 220 30 240 120 8 1 1
+
+# Overlapping see-through triangles (pal 5 -> matched by screendoor)
+# Odd x start (61) and even x start (60)
+61 45 190 45 61 175 5
+140 60 265 110 115 195 5
+
+# Solid unselected triangles (pal 12 -> NOT matched by screendoor)
+170 120 250 120 250 200 12
+170 120 250 200 170 200 12
+
+# 1-pixel slivers (pal 5, see-through) on even and odd columns
+30 50 31 50 30 120 5
+35 50 36 50 35 120 5
+
+# Triangle crossing right edge x=319 (pal 5, see-through)
+295 30 345 60 295 140 5

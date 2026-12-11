@@ -1,0 +1,4 @@
+# clear.txt: full-screen solid colour (two triangles covering past every edge) over clear colour 0
+clear 0
+-8 -8 328 -8 -8 248 6
+328 -8 328 248 -8 248 6

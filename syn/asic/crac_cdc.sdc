@@ -1,0 +1,52 @@
+# crac_cdc.sdc: Clock-domain crossing constraints for crac_chip_core / crac_core (Genus / Innovus).
+# Covers the clk_core (50 MHz, 20.0 ns) <-> clk_pix (25.157 MHz, 39.75 ns) boundary in display_top.
+
+set core_period [expr {[info exists ::env(CORE_PERIOD)] ? $::env(CORE_PERIOD) : 20.0}]
+set pix_period  [expr {[info exists ::env(PIX_PERIOD)]  ? $::env(PIX_PERIOD)  : 39.75}]
+set cdc_max_dly [expr {$core_period - 1.0}]
+
+if {[sizeof_collection [get_clocks -quiet clk_core]] == 0} {
+  if {[sizeof_collection [get_ports -quiet clk_core]] > 0} {
+    create_clock -name clk_core -period $core_period [get_ports clk_core]
+  }
+}
+if {[sizeof_collection [get_clocks -quiet clk_pix]] == 0} {
+  if {[sizeof_collection [get_ports -quiet clk_pix]] > 0} {
+    create_clock -name clk_pix -period $pix_period [get_ports clk_pix]
+  }
+}
+
+set c_core [get_clocks -quiet clk_core]
+set c_pix  [get_clocks -quiet clk_pix]
+
+if {[sizeof_collection $c_core] > 0 && [sizeof_collection $c_pix] > 0} {
+  set_clock_groups -asynchronous -group $c_core -group $c_pix
+}
+
+# Helper: bound multi-bit Gray/quasi-static CDC skew to < 1 fast clock period and waive hold.
+proc crac_cdc_max_delay {dly src dst} {
+  if {[sizeof_collection $src] > 0 && [sizeof_collection $dst] > 0} {
+    set_max_delay $dly -ignore_clock_latency -from $src -to $dst
+    set_false_path -hold -from $src -to $dst
+  }
+}
+
+# ------------------------------------------------------------------ Main display_top CDC
+# Scanout async FIFO (u_fifo) Gray-coded pointers (include *bin_reg* for merged MSB wgray[AW]==wbin[AW])
+crac_cdc_max_delay $cdc_max_dly \
+  [get_cells -hier -quiet {*u_fifo/wgray_reg* *u_fifo/wbin_reg*}] \
+  [get_cells -hier -quiet {*u_fifo/u_w2r/meta_reg*}]
+crac_cdc_max_delay $cdc_max_dly \
+  [get_cells -hier -quiet {*u_fifo/rgray_reg* *u_fifo/rbin_reg*}] \
+  [get_cells -hier -quiet {*u_fifo/u_r2w/meta_reg*}]
+
+# Control 2-FF sync (core -> pix) and vsync/underrun toggle pulse_syncs (pix -> core)
+crac_cdc_max_delay $cdc_max_dly $c_core [get_cells -hier -quiet "*u_ctl_sync/meta_reg*"]
+crac_cdc_max_delay $cdc_max_dly $c_pix  [get_cells -hier -quiet "*u_frame_sync/u_sync/meta_reg*"]
+crac_cdc_max_delay $cdc_max_dly $c_pix  [get_cells -hier -quiet "*u_ur_sync/u_sync/meta_reg*"]
+
+# Quasi-static palette RAM (written on clk_core, read on clk_pix)
+set pal_regs [get_cells -hier -quiet "*u_pal/*reg*"]
+if {[sizeof_collection $pal_regs] > 0 && [sizeof_collection $c_pix] > 0} {
+  set_false_path -from $pal_regs -to $c_pix
+}
