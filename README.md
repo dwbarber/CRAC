@@ -1,8 +1,51 @@
-# CRAC GPU — Experimental `visual-quality` Branch
+# CRAC GPU: `experimental` branch
 
-Self-contained fixed-function 3D triangle-rasterizer GPU (SystemVerilog, no CPU) targeting TSMC 180 nm (6-bit RGB222 ASIC) and Digilent Basys 3 + Tiny Tapeout QSPI Pmod (12-bit RGB444 FPGA).
+Self-contained 3D triangle-rasterizer GPU (SystemVerilog) for the ECE574 tapeout (TSMC 180 nm, 2 x 2 mm),
+prototyped on a Digilent Basys 3 with the Tiny Tapeout QSPI Pmod. See [docs/OVERVIEW.md](docs/OVERVIEW.md)
+for the architecture and CSR map.
 
-This experimental `visual-quality` branch includes the complete multi-object + 4 bpp textured pipeline plus optional visual-quality enhancements (`4/8/16` hue-shifting ramps, `RASTER_OPT` 2x2 Bayer dither & sub-texel texture jitter, `DISP_OPT` 5/8 scanlines & odd-X `soft_h` horizontal averaging, and 12-bit `RGB444` FPGA palette output). See [docs/OVERVIEW.md](docs/OVERVIEW.md) for the full architecture and CSR map.
+## What this branch is
+
+`main` holds **Stage C**, the chip we intend to tape out: the base GPU plus screen-door transparency,
+RGB444 output, perf counters, the 4x4 tiled texture cache and per-triangle mipmaps.
+
+`experimental` is **everything else we built on top of it**. Every block is behind its own `*_EN`
+parameter or a `STAGE` profile, off by default; with everything off the chip is bit-identical to Stage C.
+These blocks are lint-clean and bit-exact against the Python golden model in simulation, and most run on
+the Basys 3, but they are not tapeout-bound: all of them together are about 206 kGE [synth], over the area
+we expect to fit.
+
+### Changes compared to `main`
+
+| Block | What it does | Enable | CSRs | Area [synth] |
+|---|---|---|---|---|
+| Near-plane clipping | Clips triangles against a Q8.8 near plane in the geometry engine (fly-through cameras) | `NEAR_CLIP_EN`, in `STAGE>=3` here | `GEOM_ZNEAR` 0x228 | not measured |
+| Command processor | Ring buffer in PSRAM, fences, extended IRQ controller | `CMDPROC_EN`, `STAGE>=4` | 0x300..0x31C | +4.8 kGE |
+| Host game | Python Pong driving the ring buffer (`tools/crac_game.py`) | software only | none | 0 |
+| Croc host bridge | OBI-to-CSR bridge + async CDC for an RV32I host (simulation-only reference host, not on the chip) | `crac_croc_top` | none | +1.6 kGE (bridge) |
+| Copy/fill engine | PSRAM DMA (COPY/FILL) through a 7-slot round-robin `client_mux`; boot `FLASH_COPY` from QSPI flash | `COPY_EN`, `STAGE>=4` | 0x320..0x32C | +4.6 kGE |
+| Overlay plane | 1 or 2 bpp text/HUD plane mixed in at scanout | `OVERLAY_EN`, `STAGE>=4` | 0x3A4..0x3B0 | +5.0 (1 bpp) / +10.9 (2 bpp) kGE |
+| Compute core | 16-bit shader-style compute dispatcher with a write-combining LSU (Mandelbrot, Life, blur) | `COMPUTE_EN`, `STAGE>=5` | 0x340.. | +19.1 kGE |
+| 2-thread compute | Latency hiding for the compute core (Life 8x8: 1.31x, stall 74.5% to 0.4% [sim]) | `SHADER_MT_EN`, `STAGE>=5` | `COMP_CTRL[3]` | +4.4 kGE |
+| Tensor MAC | Streaming int8 matrix-vector MAC (64 lanes, int32 acc); runs the stories260K toy LLM bit-exact | `TENSOR_EN`, `STAGE>=5` | 0x360..0x374 | +9.1 kGE |
+| Ray-tracing unit | BVH2 traversal + fixed-point Moller-Trumbore; RT frame mode (raygen, shadows, shading) | `RT_EN`, `RT_FRAME_EN`, `STAGE=6` | 0x380..0x39C | +32.6 + 5.7 kGE |
+| Second PSRAM bus | Independent QSPI bus to RAM B (1.99x concurrent bandwidth [sim]), +6 pads | `PSRAM_BUS2_EN`, `*_bus2` tops | none | +2.5 kGE |
+| Software | `sw/libcrac` C driver, RV32I firmware and demos, `tools/` shader assembler/disassembler, BVH builder, mip chains, `.vox` importer, llama2 exporter | n/a | n/a | n/a |
+| Performance models | `model/perf/`: arbiter, texture cache, bus 2, MAC quantization and RT fixed-point studies | n/a | n/a | n/a |
+| Live slide deck | `slides/`: the class talk running on the board (static slides + live 3D demo slides, standalone flash deck, web editor) | `top_gpu SLIDES=1` | none | FPGA only |
+
+Area numbers are the deltas on `crac_chip_core` measured per block when it was added (generic gate weights,
+Yosys; not TSMC numbers).
+
+**Removed:** the front-end animation controller (`anim_ctrl`: pad scene select, flipbook, bounce, UV
+scroll). It cost about 4 kGE and didn't add much on the board (the UV scroll showed a texture band), so
+it is gone from both branches. CSRs 0x1E8..0x1F8 stay reserved. The old code is in the `archive/addon/06-animation` tag.
+
+**Open issues:** Croc/GPU reset contract (R2-1); fence IRQ race (R7-2); `CP_CTRL.rst_ptrs` during a burst (R7-3);
+per-triangle LOD latch (R6-1). Genus has not been run on Stages D-F.
+
+**Old branches:** the `addon/*`, `stage-*`, `sw/*`, `dev` and other working branches were folded into this
+one; their final states are kept as `archive/<branch>` tags.
 
 ## Prerequisites
 
@@ -39,11 +82,14 @@ This experimental `visual-quality` branch includes the complete multi-object + 4
 individual `*_EN` parameters and is a superset of the previous one. `STAGE = 0` (default) changes nothing.
 The tops pass it through: `crac_chip_core`, `chip_rgb444`, `chip_rgb444_bus2`, `crac_croc_top` and the
 Basys 3 `top_gpu` (`make bit TOP=top_gpu STAGE=3`). `make lint` checks every stage.
+The area and Basys 3 figures below were measured before the animation controller was removed (about
+4 kGE and a few hundred LUTs lower now).
 
-### Stage C: "Polished pixels" (`STAGE=3`, pad ring `chip_rgb444 #(.STAGE(3))`)
+### Stage C: "Polished pixels" (`STAGE=3`, pad ring `chip_rgb444 #(.STAGE(3))`), the version on `main`
 Same fixed-function GPU with a better image, faster texturing and visibility into performance:
 screen-door transparency (`SCREENDOOR` 0x16C), RGB444 output (+6 pads), perf counters (0x1C0..0x1E4),
-4x4 tiled texture cache (`RASTER_OPT[2]`), per-triangle mipmaps (`MIP_CTRL` 0x3A0).
+4x4 tiled texture cache (`RASTER_OPT[2]`), per-triangle mipmaps (`MIP_CTRL` 0x3A0). On this branch Stage C
+also turns on near-plane clipping.
 
 - Demo: `image.stage_c_scene()`: textured cube, pyramid and chip slab with 4-level mip chains, a receding
   mipmapped floor (LOD 0..3) and a screen-door glass slab, on the full chip:
@@ -64,7 +110,7 @@ is not part of the chip.
   32 kGE plus about 1.6 kGE for the bridge (est., not in the chip).
 - Basys 3 (`make bit TOP=top_gpu STAGE=4`): 12,131 LUT, 9,824 FF, 3 DSP, WNS +1.369 ns at 50 MHz [measured].
 
-### Stage E: "Compute & AI" (`STAGE=5`), the tapeout target
+### Stage E: "Compute & AI" (`STAGE=5`)
 Stage D plus the compute core with 2-thread latency hiding (`COMP_CTRL[3]`) and the int8 tensor MAC.
 
 - Demos: `sw/demos/mandel_zoom_e.c` (Mandelbrot zoom) and `story_e.c` (int8 text generator), with 1 bpp
