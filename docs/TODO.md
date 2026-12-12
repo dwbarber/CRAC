@@ -36,16 +36,28 @@ Neural-network acceleration next to the graphics pipeline.
   - What is the area budget relative to the graphics core?
   - The `experimental` branch has an int8 tensor MAC and a compute core. Should we start from those?
 
-## 4. Chiplet approach: several GPU chips together
+## 4. Multi-GPU: a mini GPU server rack
 
-Combine several CRAC dies or packages into one larger GPU.
+Several complete CRAC nodes, each with its own PSRAM, driven by a head node (Raspberry Pi or a fast MCU)
+that hands out jobs and collects the results. This is multi-GPU, not chiplets: each chip is a whole GPU.
+Real chiplets (one GPU split across dies in one package) are out of scope for 180 nm and a 2 x 2 mm die.
 
-- **Goal:** scale performance by adding chips instead of growing one die.
+- **Goal:** show scale-out in real hardware: job scheduling, broadcast, gathering results, and frames per
+  second for 1, 2 and 4 nodes. It will not beat a PC GPU; the demo is the scaling.
+- **Jobs, easiest first:** render farm (each node renders different animation frames), tiled render of one
+  image, ML batch inference (needs item 3), live split-screen video (needs shared vsync, hardest).
+- **Interconnect, in phases:**
+  1. *Shared bus:* host SPI/QSPI (item 1) to all nodes, one chip-select per node, all CS low to broadcast a
+     scene or model. Open-drain "done" IRQ line per node. Fewest parts; about 8 nodes at 10 MHz on a short backplane.
+  2. *Node controllers:* each node gets its own MCU (RP2040/RP2350) next to its CRAC, and the nodes talk to
+     the head over Ethernet (W5500 or similar) through a small switch. Readback stays local to each node, it
+     scales past 8 nodes, and it looks like a real server.
+  3. *Chip-to-chip links* (CRAC to CRAC on spare pads): new RTL and pads; only if 1 and 2 are done.
+- **Physical build:** 3D-printed shelves or frame, a backplane PCB carrying the bus, IRQ, vsync and power.
 - **Open questions:**
-  - What is the die-to-die link (pins, width, clocking) and how much bandwidth does it need?
-  - How is the work split across chips: screen regions (split-frame), alternate frames, or geometry on one chip and raster on another?
-  - Is there one shared framebuffer or one per chip with a compositor?
-  - How are the chips synchronized (shared vsync, frame barriers)?
+  - How many nodes can we get? Basys 3 boards are expensive; cheaper FPGA boards, or several taped-out chips?
+  - Readback: the host reads PSRAM through Port 3 one word at a time; needs item 6 (burst mode).
+  - Job format: a small command protocol on the head node (job id, scene, frame range, result address).
 
 ## 5. A second QSPI memory for two buses
 
@@ -60,3 +72,19 @@ Add another QSPI chip on its own bus, so the chip has two independent memory bus
   - What goes on which bus? For example, framebuffer and Z on bus A, textures and models on bus B.
   - Can the 2 x 2 mm pad ring spare 6 more pads next to RGB444?
   - On the Basys 3, does the second chip need another Pmod or a custom board?
+
+## 6. Burst mode for the SPI host port
+
+Let `rtl/csr/spi_csr.sv` take one header followed by a stream of data words, instead of a 2-byte header for
+every 4-byte write.
+
+- **Goal:** cut the 1.5x wire overhead when streaming data into PSRAM through Port 3 (`PORT3_ADDR`
+  auto-increments on each `PORT3_WDATA` write, `crac_csr.sv:182`), and add burst reads for readback.
+- **Why:** an MCU pushing full frames. Doom from an MCU (320x200 at 4 bpp = 32,000 B per frame) is about
+  26 fps at 10 MHz SCK today and about 35 fps (Doom's cap) with burst mode. It also speeds up model uploads
+  and server-rack readback (item 4).
+- **Open questions:**
+  - Header format: a length field, or burst until chip-select goes high?
+  - Burst reads have to wait on PSRAM latency: keep the 0x00-then-0xA5 ready marker, or prefetch?
+  - SCK limit: the 2-flop synchronizer on the 50 MHz core clock caps SCK at about 10-12 MHz. Raising it means
+    sampling on SCK itself with a CDC FIFO.
