@@ -103,3 +103,18 @@ every 4-byte write.
 - Multi-chip link: start by reusing the SPI host port, later a dedicated chip-to-chip port.
 - Host tools: live framebuffer viewer, hardware test server, remote debug console.
 - Questions to answer first: tapeout deadline and part count, pad budget, SRAM macros, area left on the die.
+
+## tiny-gpu-style compute (high level, not decided)
+
+Ideas from [tiny-gpu](https://github.com/adam-maj/tiny-gpu#architecture), for after Stage C.
+
+- **Take:**
+  - SIMT model: dispatcher, thread blocks, read-only `%blockIdx` / `%blockDim` / `%threadIdx` registers.
+  - One unified ISA for the pixel shader and the compute core (pixel mode + compute mode).
+  - ISA reference doc, small `.asm` kernels (matadd/matmul style) and per-cycle trace logs.
+  - Simple launch interface for the MCU: thread count + start.
+- **Don't take:**
+  - Replacing the fixed-function geometry/raster/texture pipeline with programmable cores.
+  - Lockstep threads stalling on memory; keep multithreading to hide PSRAM latency.
+  - A full ALU (and DIV) per thread; use a few shared lanes with more thread contexts.
+  - Folding the tensor MAC into general ALUs; keep it as a separate engine that kernels can call.
