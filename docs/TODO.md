@@ -35,6 +35,13 @@ Neural-network acceleration next to the graphics pipeline.
   - How do weights and activations move to and from PSRAM?
   - What is the area budget relative to the graphics core?
   - The `experimental` branch has an int8 tensor MAC and a compute core. Should we start from those?
+- **Possible add-ons (to plan later):**
+  - MCU driver flow: load weights once, then per layer write x, start the MAC, wait for the IRQ, read y.
+  - On-chip requantize + ReLU (int32 to int8), so layer outputs stay in PSRAM and skip the MCU round trip.
+  - Chain MAC jobs through the command ring, so the MCU waits for one IRQ per network instead of per pass.
+  - Wider input buffer (128-256 columns instead of 64) for fewer passes on long rows.
+  - Small C library (`crac_ml_load()`, `crac_matvec()`) that hides the 64-column chunking.
+  - Server rack (item 4): data-parallel inference, same weights broadcast to every node, different inputs.
 
 ## 4. Multi-GPU: a mini GPU server rack
 
