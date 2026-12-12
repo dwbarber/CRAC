@@ -95,3 +95,11 @@ every 4-byte write.
   - Burst reads have to wait on PSRAM latency: keep the 0x00-then-0xA5 ready marker, or prefetch?
   - SCK limit: the 2-flop synchronizer on the 50 MHz core clock caps SCK at about 10-12 MHz. Raising it means
     sampling on SCK itself with a CDC FIFO.
+
+## Other ideas (high level, not decided)
+
+- More modern-GPU features: command ring, copy/fill engine, compute mode, small CPU, text overlay.
+- ML demos: tiny LLM text generator, digit classifier, blur/convolution on the framebuffer.
+- Multi-chip link: start by reusing the SPI host port, later a dedicated chip-to-chip port.
+- Host tools: live framebuffer viewer, hardware test server, remote debug console.
+- Questions to answer first: tapeout deadline and part count, pad budget, SRAM macros, area left on the die.
