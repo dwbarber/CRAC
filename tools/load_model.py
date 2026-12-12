@@ -3,10 +3,13 @@
 
 Built-in targets (no external files needed):
   suzanne       Bundled Blender monkey mesh (assets/models/suzanne.obj)
-  mario         Bundled 2-object textured Mario scene (assets/models/mario_*.obj + mario_tex.png)
   stage_b_demo  4-object procedural Stage B textured scene
   tex_showcase  3-object texture showcase (atlas cube, CRAC chip slab, brick pyramid; 2 textures)
   cube, torus, combo, rings, icosphere, saturn, pyramid, helix, city
+
+Model library (assets/models/models.toml, textured ones marked *):
+  aether* croc* croc_source gpu* goat* goat_plain gompei* hoodie* quarterzip* crate*
+  a320neo wpi_campus teapot torus_knot dungeon robot starfighter
 
 List what is available (no board needed):
   python3 tools/load_model.py --models      # model names, size, stage, description
@@ -14,8 +17,8 @@ List what is available (no board needed):
 
 Examples:
   python3 tools/load_model.py suzanne --ramp-shades 16 --rgb444 studio_444 --no-dither --soft-h --preview /tmp/suz_vq.png --no-upload
-  python3 tools/load_model.py mario --preview /tmp/mario_vq.png --no-upload
-  python3 tools/load_model.py mario -p COM3 --soft-h --tex-jitter
+  python3 tools/load_model.py gompei --preview /tmp/gompei.png --no-upload
+  python3 tools/load_model.py gompei -p COM3 --soft-h --tex-jitter
 """
 import argparse
 import sys
@@ -32,15 +35,25 @@ import crac_uart                                                    # noqa: E402
 
 COLOR_BASE = {"grey": 0, "red": 4, "green": 8, "blue": 12}
 
-# 4x4 RGB222 Mario palette: [0..3]=white/gloves, [4..7]=red/cap/shirt, [8..11]=brown/skin, [12..15]=blue/overalls
-MARIO_PALETTE = [
-    0x00, 0x15, 0x2A, 0x3F,
-    0x10, 0x20, 0x30, 0x34,
-    0x14, 0x24, 0x39, 0x3C,
-    0x01, 0x02, 0x03, 0x1F,
-]
+# 4-shade RGB222 ramps (levels 0..3, darkest first) for the model library palettes (assets/models/models.toml)
+RAMPS = {
+    "grey": [(0, 0, 0), (1, 1, 1), (2, 2, 2), (3, 3, 3)], "red": [(1, 0, 0), (2, 0, 0), (3, 0, 0), (3, 1, 1)],
+    "green": [(0, 1, 0), (0, 2, 0), (0, 3, 0), (1, 3, 1)], "blue": [(0, 0, 1), (0, 1, 2), (0, 2, 3), (1, 3, 3)],
+    "gold": [(1, 1, 0), (2, 2, 0), (3, 3, 0), (3, 3, 2)], "cyan": [(0, 1, 1), (0, 2, 2), (0, 3, 3), (2, 3, 3)],
+    "silver": [(1, 1, 1), (2, 2, 2), (2, 2, 2), (3, 3, 3)], "cream": [(1, 1, 0), (2, 2, 1), (3, 3, 2), (3, 3, 3)],
+    "brown": [(1, 0, 0), (2, 1, 0), (3, 2, 1), (3, 2, 2)], "purple": [(1, 0, 1), (2, 0, 2), (3, 0, 3), (3, 1, 3)],
+}
+DEFAULT_RAMPS = ["grey", "red", "gold", "blue"]
 
-ALL_TARGETS = ("suzanne", "mario", "stage_b_demo", "tex_showcase") + image.BUILTIN_MODELS
+
+def model_library() -> dict:
+    """assets/models/models.toml: name -> entry (model, tex, ramps/palette6, color, flat, ...)."""
+    import tomllib
+    return tomllib.loads((ASSETS / "models.toml").read_text())
+
+
+LIBRARY = model_library()
+ALL_TARGETS = ("suzanne", "stage_b_demo", "tex_showcase") + image.BUILTIN_MODELS + tuple(LIBRARY)
 
 
 def int_auto(text: str) -> int:
@@ -51,54 +64,98 @@ def deg_to_u8(deg: float) -> int:
     return int(round((deg % 360.0) * 256.0 / 360.0)) & 0xFF
 
 
-def build_mario_scene(palette=None, gouraud=True, dither=True, two_sided=False,
-                      obj_scale=390, dist_f=3.6, ax=4, ay=16, sp_ax=1, sp_ay=3,
-                      spin_en=True, sh_prog=None):
-    """Build the 2-object Stage B Mario scene from bundled assets/models/mario_* files."""
-    pal = list(palette or MARIO_PALETTE)
-    vb, tb, vnb, gb, _ = image.load_obj_uv(ASSETS / "mario_body.obj")
-    vd, td, vnd, _, uvd = image.load_obj_uv(ASSETS / "mario_decals.obj")
+def library_palette(m: dict) -> list:
+    """16 RGB222 codes: palette6 as given, or four named 4-shade ramps."""
+    if "palette6" in m:
+        codes = [int(c) for c in m["palette6"]]
+    else:
+        codes = [(r << 4) | (g << 2) | b for n in m.get("ramps", DEFAULT_RAMPS) for r, g, b in RAMPS[n]]
+    if len(codes) != 16:
+        raise ValueError("model palette must have 16 entries")
+    return codes
 
-    # Body groups: 0=white (0,1), 1=red (4,1), 2=brown (8,0), 3=blue (12,1)
-    body_parts = bytearray()
-    group_specs = [(0, 1), (4, 1), (8, 0), (12, 1)]
-    for g in sorted(set(gb.tolist())):
-        pb, rl2 = group_specs[g] if g < len(group_specs) else (0, 1)
-        body_parts += image.model_bytes(
-            (vb, tb[gb == g], vnb),
-            scale=1.0, pal_base=pb, ramp_log2=rl2,
-            gouraud=gouraud, dither=dither, shader=False,
-            two_sided=two_sided, preserve_winding=True,
-        )
-    m_body = bytes(body_parts)
 
-    m_decals = image.model_bytes_uv(
-        (vd, td, vnd), uvd,
-        scale=1.0, pal_base=0, ramp_log2=1,
-        gouraud=False, dither=False, shader=True,
-        two_sided=True, preserve_winding=True,
-    )
+def clamped_uvs(path: Path, ntri: int):
+    """Per-triangle UVs in texel units, clamped to the texture edge. Same fan order as image.load_obj_uv,
+    which wraps with % 1.0 and so turns an exact u or v of 1.0 (common in Blender exports) into 0."""
+    import numpy as np
+    vt, out = [], []
+    for raw in path.read_text(errors="replace").splitlines():
+        tok = raw.split("#", 1)[0].split()
+        if not tok:
+            continue
+        if tok[0] == "vt" and len(tok) >= 3:
+            u, v = (min(max(float(x), 0.0), 1.0) for x in tok[1:3])
+            vt.append((u * 255.0, (1.0 - v) * 255.0))
+        elif tok[0] == "f" and len(tok) >= 4:
+            ids = []
+            for item in tok[1:]:
+                ti = int(item.split("/")[1])
+                ids.append(ti - 1 if ti > 0 else len(vt) + ti)
+            for k in range(1, len(ids) - 1):
+                out.append([vt[ids[0]], vt[ids[k]], vt[ids[k + 1]]])
+    if len(out) != ntri:
+        raise ValueError(f"{path}: UV triangles {len(out)} != mesh triangles {ntri}")
+    return np.array(out, float)
 
-    tex = image.pack_texture_4bpp(ASSETS / "mario_tex.png", palette=pal)
-    b0 = 0x1040000
-    b1 = b0 + len(m_body)
-    models = m_body + m_decals
 
-    base_flags = geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_PAD | (geom.OBJ_FLAG_SPIN if spin_en else 0)
-    objs = [
-        geom.ObjEntry(
-            model_base=b0, ntri=len(m_body) // 32, flags=base_flags,
-            scale=obj_scale, ax=ax, ay=ay, sp_ax=sp_ax, sp_ay=sp_ay,
-        ),
-        geom.ObjEntry(
-            model_base=b1, ntri=len(m_decals) // 48, flags=base_flags | geom.OBJ_FLAG_TEXTURED,
-            scale=obj_scale, ax=ax, ay=ay, sp_ax=sp_ax, sp_ay=sp_ay, tex_base_u16=0,
-        ),
-    ]
-    prog = shader.TEX_4BPP_RAW if sh_prog is None else sh_prog
-    return image.build_scene_v2(
-        objs, models, textures=tex, dist=int(round(dist_f * 256)), palette=pal, shader=prog
-    )
+def library_texture(path: Path, codes: list) -> bytes:
+    """.bin = packed 256x256 4 bpp image (as is); indexed .png = its indices; RGB .png = nearest palette entry."""
+    import numpy as np
+    from PIL import Image
+    if path.suffix.lower() == ".bin":
+        data = path.read_bytes()
+        if len(data) != 32768:
+            raise ValueError(f"{path}: expected 32768 bytes, got {len(data)}")
+        return data
+    im = Image.open(path)
+    if im.mode == "P":
+        return image.pack_texture_4bpp(np.asarray(im.resize((256, 256), Image.NEAREST), dtype=np.uint8) & 0xF)
+    return image.pack_texture_4bpp(im, palette=codes)
+
+
+def build_library_scene(name: str, palette=None, gouraud=True, dither=True, two_sided=False,
+                        scale=1.35, dist_f=4.5, ax=None, ay=None, sp_ax=None, sp_ay=None, spin_en=True,
+                        sh_prog=None):
+    """One model from assets/models/models.toml -> v2 scene image (textured if the entry has tex)."""
+    import numpy as np
+    m = LIBRARY[name]
+    codes = list(palette) if palette else library_palette(m)
+    path = ASSETS / m["model"]
+    v, t, vn, _groups, uvs = image.load_obj_uv(path)
+    v = np.asarray(v, float)
+    c = (v.min(axis=0) + v.max(axis=0)) / 2
+    v = (v - c) / (float(np.linalg.norm(v - c, axis=1).max()) or 1.0)
+    flat, keep = bool(m.get("flat", False)), bool(m.get("preserve_winding", False))
+    rot, spin = m.get("rot", [24, 0]), m.get("spin", [1, 3])
+    ax = rot[0] & 0xFF if ax is None else ax
+    ay = rot[1] & 0xFF if ay is None else ay
+    sp_ax = spin[0] & 0xFF if sp_ax is None else sp_ax
+    sp_ay = spin[1] & 0xFF if sp_ay is None else sp_ay
+    flags = geom.OBJ_FLAG_VISIBLE | geom.OBJ_FLAG_PAD | (geom.OBJ_FLAG_SPIN if spin_en else 0)
+    if gouraud and not flat:
+        flags |= geom.OBJ_FLAG_GOURAUD
+    textures = b""
+    if "tex" in m:
+        if uvs is None:
+            raise ValueError(f"{name}: tex given but {m['model']} has no vt coordinates")
+        mb = image.model_bytes_uv((v, t, vn), clamped_uvs(path, len(t)), 1.0, pal_base=0, gouraud=not flat,
+                                  dither=False, shader=True, two_sided=two_sided, preserve_winding=keep)
+        textures = library_texture(ASSETS / m["tex"], codes)
+        flags |= geom.OBJ_FLAG_TEXTURED
+        rec = 48
+        prog = shader.TEX_4BPP_SHADE if sh_prog is None else sh_prog
+    else:
+        names = m.get("ramps", DEFAULT_RAMPS)
+        pb = 4 * names.index(m.get("color", names[0]))
+        mb = image.model_bytes((v, t, vn), 1.0, pal_base=pb, ramp_log2=1, gouraud=gouraud and not flat,
+                               dither=dither, two_sided=two_sided, preserve_winding=keep)
+        rec = 32
+        prog = b"" if sh_prog is None else sh_prog
+    objs = [geom.ObjEntry(model_base=0x1040000, ntri=len(mb) // rec, flags=flags, scale=int(round(scale * 256)),
+                          ax=ax, ay=ay, sp_ax=sp_ax, sp_ay=sp_ay, tex_base_u16=0)]
+    return image.build_scene_v2(objs, mb, textures=textures, dist=int(round(dist_f * 256)), palette=codes,
+                                shader=prog)
 
 
 def render_preview(img: bytes, pose_tuple, out_png: Path, bayer2=False, tex_jitter=False,
@@ -153,7 +210,6 @@ def render_preview(img: bytes, pose_tuple, out_png: Path, bayer2=False, tex_jitt
 # name -> (stage, description). Triangle counts are those of the default build.
 MODEL_INFO = {
     "suzanne":      ("A", 968, "Blender monkey head (assets/models/suzanne.obj); single color ramp, see --color"),
-    "mario":        ("B", 722, "2-object textured Mario scene (assets/models/mario_*.obj + mario_tex.png)"),
     "stage_b_demo": ("B", 176, "4-object procedural textured scene (2 textures)"),
     "tex_showcase": ("B", 30,  "texture showcase: atlas cube, CRAC chip slab, brick pyramid (2 textures)"),
     "cube":         ("A", 12,  "procedural cube"),
@@ -183,10 +239,10 @@ DEFAULT_TEXT = {
     "--port": "COM3 (Linux: /dev/ttyUSB1)",
     "--dither": "auto (on for 4 shades)",
     "--no-dither": "auto (on for 4 shades)",
-    "--scale": "1.35 (mario: 1.52)",
-    "--dist": "4.5 (mario: 3.6)",
-    "--rot-x": "33.75 (mario: 5.6)",
-    "--rot-y": "0 (mario: 22.5)",
+    "--scale": "1.35",
+    "--dist": "4.5",
+    "--rot-x": "33.75 (library models: their rot)",
+    "--rot-y": "0 (library models: their rot)",
     "--palette": "model's own / default",
     "--rgb444": "off (RGB222 palette)",
     "--mipmap": "auto (on when --mip-chain is given)",
@@ -200,7 +256,11 @@ LIVE_ONLY = {
 def models_table() -> str:
     rows = ["| Model | Stage | Triangles | Description |", "|---|---|---|---|"]
     for name in ALL_TARGETS:
-        stage, tris, desc = MODEL_INFO.get(name, ("A", "?", "built-in model"))
+        if name in LIBRARY:
+            m = LIBRARY[name]
+            stage, tris, desc = ("B" if "tex" in m else "A"), "?", f"{m['model']}: {m['source']}"
+        else:
+            stage, tris, desc = MODEL_INFO.get(name, ("A", "?", "built-in model"))
         rows.append(f"| `{name}` | {stage} | {tris} | {desc} |")
     rows.append("")
     rows.append("Any `.obj`, `.stl` or `.blend` file path also works as the model argument "
@@ -277,7 +337,7 @@ def main(argv=None) -> int:
     ap.add_argument("--soft-h", action="store_true", help="enable odd-X horizontal averaging (DISP_OPT[1])")
     ap.add_argument("--shader", default="off", choices=list(shader.SHADERS), help="pixel shader effect")
     # Camera & spin
-    ap.add_argument("--scale", type=float, default=None, help="normalized radius (or Q8.8/256 scale for mario)")
+    ap.add_argument("--scale", type=float, default=None, help="normalized radius")
     ap.add_argument("--dist", type=float, default=None, help="camera distance in model units")
     ap.add_argument("--rot-x", type=float, default=None, help="initial X tilt in degrees")
     ap.add_argument("--rot-y", type=float, default=None, help="initial Y yaw in degrees")
@@ -324,20 +384,17 @@ def main(argv=None) -> int:
     elif key == "tex_showcase":
         img = image.tex_showcase_scene(spin=not a.no_spin)
         pose = (24, 0, 229)
-    elif key == "mario":
-        mario_dist = 3.6 if a.dist is None else a.dist
-        mario_scale = 390 if a.scale is None else int(round(a.scale * 256))
-        ax = 4 if a.rot_x is None else deg_to_u8(a.rot_x)
-        ay = 16 if a.rot_y is None else deg_to_u8(a.rot_y)
-        sp_ax = 0 if a.no_spin else (a.spin_x & 0xFF)
-        sp_ay = 0 if a.no_spin else (a.spin_y & 0xFF)
-        sh_prog = shader.TEX_4BPP_RAW if a.shader == "off" else sh
-        img = build_mario_scene(
-            palette=pal, gouraud=not a.flat, dither=eff_dither, two_sided=a.two_sided,
-            obj_scale=mario_scale, dist_f=mario_dist, ax=ax, ay=ay,
-            sp_ax=sp_ax, sp_ay=sp_ay, spin_en=not a.no_spin, sh_prog=sh_prog,
+    elif key in LIBRARY:
+        ax = None if a.rot_x is None else deg_to_u8(a.rot_x)
+        ay = None if a.rot_y is None else deg_to_u8(a.rot_y)
+        img = build_library_scene(
+            key, palette=pal, gouraud=not a.flat, dither=eff_dither, two_sided=a.two_sided,
+            scale=1.35 if a.scale is None else a.scale, dist_f=4.5 if a.dist is None else a.dist,
+            ax=ax, ay=ay, sp_ax=0 if a.no_spin else None, sp_ay=0 if a.no_spin else None,
+            spin_en=not a.no_spin, sh_prog=None if a.shader == "off" else sh,
         )
-        pose = (ax, ay, deg_to_u8(a.light_deg))
+        o = image.parse(img)["objs"][0]
+        pose = (o.ax, o.ay, deg_to_u8(a.light_deg))
     else:
         src = (ASSETS / "suzanne.obj") if key == "suzanne" else a.model
         scale = 1.35 if a.scale is None else a.scale

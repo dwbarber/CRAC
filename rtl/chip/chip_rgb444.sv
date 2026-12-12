@@ -4,7 +4,7 @@
 `default_nettype none
 module chip_rgb444 #(
   parameter bit SCREENDOOR_EN = 1'b0,
-  parameter int STAGE         = 0           // crac_pkg::STAGE_*: 3 = Stage C pad ring
+  parameter int STAGE         = 3           // crac_pkg::STAGE_*: 3 = Stage C (the tapeout build), 0 = Stage B
 ) (
   input  wire top_0, top_1, top_2, top_3, top_4, top_5,
   output wire top_6, top_7,

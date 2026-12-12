@@ -54,14 +54,15 @@ You can render offline 640x480 previews using the Python golden model without an
 
 ### Bundled Models (`tools/load_model.py`)
 
-Built-in targets: `suzanne`, `mario`, `stage_b_demo`, `cube`, `torus`, `combo`, `rings`, `icosphere`, `saturn`, `pyramid`, `helix`, `city`.
+Built-in targets: `suzanne`, `stage_b_demo`, `tex_showcase`, `cube`, `torus`, `combo`, `rings`, `icosphere`, `saturn`, `pyramid`, `helix`, `city`.
+The model library in `assets/models/models.toml` adds the slide models by name (`gompei`, `aether`, `goat`, `crate`, `teapot`, ...); see `assets/models/README.md`.
 
 ```bash
 # Smooth 16-shade RGB444 Suzanne with horizontal softening
 python3 tools/load_model.py suzanne --ramp-shades 16 --rgb444 studio_444 --no-dither --soft-h --preview suz_vq.png --no-upload
 
-# Bundled 2-object textured Mario scene
-python3 tools/load_model.py mario --preview mario_vq.png --no-upload
+# Textured model from the library (assets/models/models.toml)
+python3 tools/load_model.py gompei --preview gompei.png --no-upload
 
 # Procedural 4-object textured Stage B demo scene
 python3 tools/load_model.py stage_b_demo --preview stage_b.png --no-upload
@@ -287,8 +288,8 @@ python3 tools/crac_uart.py -p <PORT> sweep --secs 4
 # Bundled Suzanne (smooth 16-shade RGB444, no dither, horizontal softening)
 python3 tools/load_model.py suzanne -p <PORT> --ramp-shades 16 --rgb444 studio_444 --no-dither --soft-h
 
-# Bundled 2-object textured Mario scene
-python3 tools/load_model.py mario -p <PORT> --tex-jitter --soft-h
+# Textured model from the library
+python3 tools/load_model.py gompei -p <PORT> --tex-jitter --soft-h
 
 # Built-in 4-object Stage B textured demo
 python3 tools/load_model.py stage_b_demo -p <PORT>
@@ -305,7 +306,7 @@ python3 tools/render_model.py path/to/mesh.obj --texture path/to/tex.png -p <POR
 Add `--flash` to write the image permanently to W25Q128 Flash at offset `0`. Afterward, press **`btnC`** on the Basys 3 to boot directly from flash with no PC connected:
 
 ```bash
-python3 tools/load_model.py mario -p <PORT> --flash
+python3 tools/load_model.py gompei -p <PORT> --flash
 ```
 
 ### Visual-Quality Flags (`load_model.py` & `render_model.py`)
