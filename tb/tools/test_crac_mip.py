@@ -173,8 +173,8 @@ def test_load_model_mip_chain_option(tmp_path, capsys):
     good, bad = tmp_path / "c.bin", tmp_path / "bad.bin"
     good.write_bytes(crac_mip.pack_chain(crac_mip.chain(rand_tex(10)), True))
     bad.write_bytes(b"\0" * 100)
-    assert load_model.main(["mario", "--no-upload", "--mip-chain", str(good), "--mip-addr", "0x10000"]) == 0
-    assert load_model.main(["mario", "--no-upload", "--mip-chain", str(good)]) == 0
+    assert load_model.main(["gompei", "--no-upload", "--mip-chain", str(good), "--mip-addr", "0x10000"]) == 0
+    assert load_model.main(["gompei", "--no-upload", "--mip-chain", str(good)]) == 0
     assert "overwrites the scene texture" in capsys.readouterr().out
-    assert load_model.main(["mario", "--no-upload", "--mip-chain", str(bad)]) == 1
-    assert load_model.main(["mario", "--no-upload", "--mip-chain", str(good), "--mip-addr", "0x10001"]) == 1
+    assert load_model.main(["gompei", "--no-upload", "--mip-chain", str(bad)]) == 1
+    assert load_model.main(["gompei", "--no-upload", "--mip-chain", str(good), "--mip-addr", "0x10001"]) == 1

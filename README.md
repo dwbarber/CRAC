@@ -21,7 +21,8 @@ visual-quality options) plus
 
 `crac_top #(.STAGE(3))` (and every top above it: `crac_chip_core`, `chip_rgb444`, the Basys 3 `top_gpu`)
 turns all of them on; `STAGE=0` keeps the individual `*_EN` parameters, all off by default, and is
-bit-identical to Stage B.
+bit-identical to Stage B. The tapeout pad ring `chip_rgb444` defaults to `STAGE=3`, so it builds Stage C with no
+parameter override; `crac_chip_core` and `crac_top` default to `STAGE=0`.
 
 - Demo: `image.stage_c_scene()`: textured cube, pyramid and chip slab with 4-level mip chains, a receding
   mipmapped floor and a screen-door glass slab, bit-exact against the golden model on the full chip with
@@ -79,11 +80,13 @@ The animation controller (add-on 06) was removed from both branches. The old wor
 | `fpga/scripts/create_project.tcl` | Vivado batch script creating a GUI `.xpr` in `build/vivado/` for `TOP=top_raster\|top_gpu` |
 | `fpga/scripts/build.tcl` | Vivado non-project synth/place/route/bitstream flow (`build/reports/<TOP>/` + `.bit`) |
 | `fpga/scripts/program.tcl` | Vivado hardware manager bitstream programmer for Basys 3 |
-| `tools/load_model.py` | Self-contained loader/previewer for bundled `suzanne`, `mario`, `stage_b_demo`, and 9 built-in procedural models with all visual-quality knobs |
+| `tools/load_model.py` | Self-contained loader/previewer for `suzanne`, `stage_b_demo`, `tex_showcase`, 9 built-in procedural models and the model library (`assets/models/models.toml`) with all visual-quality knobs |
 | `tools/render_model.py` | General-purpose loader/previewer for custom `.obj`/`.stl`/`.blend` files (and `--texture` / `--stage-b-demo`) |
 | `tools/crac_uart.py` | 1 Mbaud UART CSR bridge client (`ids`, `status`, `rd`/`wr`, `soak`, `sweep`, `shader`, `upload-model`, `flash-image`, `demo`, `geom`, `pose`) |
 | `tools/make_golden.py` | Generates `build/golden/` reference frames and flash images |
 | `tools/gen_sin_rom.py` | Regenerates `rtl/geom/sin_rom.sv` from `model/cracmodel/geom.py` |
+| `tools/export_obj.py` | Writes the procedural built-in models as `.obj` files (the flat files in `assets/models/`) |
+| `tools/make_gifs.py` | Renders looping Stage A rotation GIFs with the golden model (no board) |
 | `tools/slideshow.py` | Shows a PDF or a folder of images on the CRAC display: 16-color preview window or PNGs, and playback on the Basys 3 over UART |
 | `tools/crac_asm.py`, `tools/crac_disasm.py` | Pixel-shader assembler / disassembler (`tools/shaders/*.s`) |
 | `tools/crac_mip.py` | 4 bpp mip-chain generator for textures |
@@ -114,21 +117,21 @@ make bit TOP=top_raster    # Optional standalone rasterizer-only bitstream
 
 ## Loading models
 
-`tools/load_model.py` works out of the box using bundled assets in `assets/models/` (`suzanne.obj`, `mario_body.obj`, `mario_decals.obj`, `mario_tex.png`):
+`tools/load_model.py` works out of the box with the models in `assets/models/` (see [assets/models/README.md](assets/models/README.md) for the full library, textured ones included):
 
 ```bash
 # Smooth 16-shade RGB444 Suzanne with horizontal softening (offline PNG preview)
 python3 tools/load_model.py suzanne --ramp-shades 16 --rgb444 studio_444 --no-dither --soft-h --preview suz_vq.png --no-upload
 
-# Bundled 2-object textured Mario scene (offline PNG preview)
-python3 tools/load_model.py mario --preview mario_vq.png --no-upload
+# Textured WPI Gompei from the model library (offline PNG preview)
+python3 tools/load_model.py gompei --preview gompei.png --no-upload
 
 # Upload live to Basys 3 over UART (adjust COM port as needed)
 python3 tools/load_model.py suzanne -p COM3 --ramp-shades 16 --rgb444 studio_444 --no-dither --soft-h
-python3 tools/load_model.py mario -p COM3 --tex-jitter --soft-h
+python3 tools/load_model.py gompei -p COM3 --tex-jitter --soft-h
 
 # Burn a boot image to QSPI Flash @ 0 (press btnC on Basys 3 to boot)
-python3 tools/load_model.py mario -p COM3 --flash
+python3 tools/load_model.py gompei -p COM3 --flash
 ```
 
 Additional visual-quality flags (`load_model.py` and `render_model.py`):

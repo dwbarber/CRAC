@@ -160,7 +160,7 @@ def test_load_model_mip_chain_csrs(tmp_path, monkeypatch, capsys):
         return c
 
     # 1. --mip-chain enables CSR_MIP_CTRL automatically; --tex-tiled sets RASTER_OPT[2]
-    c = run_upload(["mario", "-p", "FAKE", "--mip-chain", str(chain_path), "--mip-addr", "0x10000",
+    c = run_upload(["gompei", "-p", "FAKE", "--mip-chain", str(chain_path), "--mip-addr", "0x10000",
                     "--tex-tiled", "--bayer2", "--mip-max-lod", "2", "--mip-bias=-1"])
     assert c.s.regs[0x3A0] == crac_uart.encode_mip_ctrl(en=True, max_lod=2, lod_bias=-1)
     assert c.s.regs[0x164] == 0b101
@@ -174,21 +174,21 @@ def test_load_model_mip_chain_csrs(tmp_path, monkeypatch, capsys):
     assert p3_flushes[-1] < ropt_writes[-1] < mip_writes[-1]
 
     # 2. --mip-chain without --tex-tiled enables CSR_MIP_CTRL with linear fetch (RASTER_OPT[2]=0)
-    c2 = run_upload(["mario", "-p", "FAKE", "--mip-chain", str(chain_path)])
+    c2 = run_upload(["gompei", "-p", "FAKE", "--mip-chain", str(chain_path)])
     assert c2.s.regs[0x3A0] == 0x07
     assert c2.s.regs[0x164] == 0
 
     # 3. --mip-chain with --no-mipmap uploads blob but keeps CSR_MIP_CTRL[0]=0
-    c3 = run_upload(["mario", "-p", "FAKE", "--mip-chain", str(chain_path), "--no-mipmap"])
+    c3 = run_upload(["gompei", "-p", "FAKE", "--mip-chain", str(chain_path), "--no-mipmap"])
     assert c3.s.regs[0x3A0] == 0x06
 
     # 4. --mipmap without --mip-chain enables CSR_MIP_CTRL and --mip-tiled alias sets RASTER_OPT[2]
-    c4 = run_upload(["mario", "-p", "FAKE", "--mipmap", "--mip-tiled", "--mip-bias", "2"])
+    c4 = run_upload(["gompei", "-p", "FAKE", "--mipmap", "--mip-tiled", "--mip-bias", "2"])
     assert c4.s.regs[0x3A0] == crac_uart.encode_mip_ctrl(en=True, max_lod=3, lod_bias=2)
     assert c4.s.regs[0x164] == 0b100
 
     # 5. Plain upload disables CSR_MIP_CTRL (reset default 0x06) and clears RASTER_OPT[2]
-    c5 = run_upload(["mario", "-p", "FAKE"])
+    c5 = run_upload(["gompei", "-p", "FAKE"])
     assert c5.s.regs[0x3A0] == 0x06
     assert c5.s.regs[0x164] == 0
 

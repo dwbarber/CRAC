@@ -1,0 +1,150 @@
+# Model library: python3 tools/load_model.py <name> [--preview out.png | -p PORT]
+#
+# model            OBJ path, relative to assets/models/
+# tex              256x256 4 bpp texture: .bin = packed RAMB image (32768 B, uploaded as is),
+#                  .png = indexed PNG (its indices) or RGB (nearest entry of the palette below)
+# ramps            four 4-shade RGB222 ramps that make the 16-entry palette (default grey, red, gold, blue)
+# palette6         or the 16 RGB222 palette codes directly
+# color            ramp an untextured model is drawn with (one of its ramps)
+# flat             flat shading instead of Gouraud
+# preserve_winding keep the OBJ's triangle winding (thin or open meshes)
+# rot, spin        start angle and spin rate per frame, [x, y] in 1/256 turns
+# source, license  where the mesh and texture come from
+
+[aether]
+model = "aether/aether_lowpoly.obj"
+tex = "aether/aether_tex.bin"
+palette6 = [0, 21, 42, 63, 17, 18, 39, 59, 5, 10, 31, 47, 1, 6, 22, 27]
+rot = [-8, 0]
+spin = [0, 1]
+source = "Original: Inter ExtraBold lettering with a custom AE ligature"
+license = "Inter: SIL OFL 1.1; model and texture: ours"
+
+[croc]
+model = "croc/croc_lowpoly.obj"
+tex = "croc/croc_tex.bin"
+ramps = ["grey", "red", "gold", "green"]
+source = "Low-poly crocodile for the slides; mesh origin not recorded"
+license = "unknown"
+
+[croc_source]
+model = "croc/croc_source.obj"
+color = "green"
+ramps = ["grey", "red", "gold", "green"]
+source = "Not recorded (downloaded STL)"
+license = "unknown"
+
+[gpu]
+model = "gpu/gpu_lowpoly.obj"
+tex = "gpu/gpu_tex.bin"
+palette6 = [0, 21, 42, 63, 17, 18, 39, 59, 5, 10, 31, 47, 1, 6, 22, 27]
+rot = [-8, 0]
+spin = [0, 1]
+source = "Original low-poly graphics card (220 triangles)"
+license = "ours"
+
+[goat]
+model = "goat/goat_tex.obj"
+tex = "goat/goat_tex.bin"
+ramps = ["grey", "gold", "blue", "red"]
+preserve_winding = true
+source = "goat.obj with a texture from a side-view drawing"
+license = "same as goat_plain"
+
+[goat_plain]
+model = "goat/goat.obj"
+color = "gold"
+ramps = ["grey", "red", "gold", "blue"]
+preserve_winding = true
+source = "Not recorded (downloaded STL, goat.stl)"
+license = "unknown"
+
+[gompei]
+model = "gompei/gompei.obj"
+tex = "gompei/gompei_tex.bin"
+palette6 = [0, 21, 42, 63, 20, 41, 62, 63, 16, 32, 48, 53, 1, 6, 22, 27]
+source = "Low-poly WPI Gompei logo, from Thingiverse thing:1611943 by kylecorry31"
+license = "CC BY (credit kylecorry31)"
+
+[hoodie]
+model = "hoodie/hoodie.obj"
+tex = "hoodie/hoodie_tex.bin"
+ramps = ["grey", "red", "gold", "blue"]
+rot = [0, 0]
+spin = [0, 2]
+source = "Slide gallery model (people_models.zip)"
+license = "not recorded"
+
+[quarterzip]
+model = "quarterzip/quarterzip.obj"
+tex = "quarterzip/quarterzip_tex.bin"
+ramps = ["grey", "red", "gold", "blue"]
+rot = [0, 0]
+spin = [0, 2]
+source = "Slide gallery model (people_models.zip)"
+license = "not recorded"
+
+[crate]
+model = "crate/crate.obj"
+tex = "crate/crate.png"
+color = "gold"
+rot = [24, 32]
+spin = [1, 2]
+source = "Original CRAC showcase geometry and texture"
+license = "ours"
+
+[a320neo]
+model = "a320neo/a320neo.obj"
+color = "grey"
+preserve_winding = true
+source = "Not recorded (downloaded STL, A320NeoV2-reduced.stl)"
+license = "unknown"
+
+[wpi_campus]
+model = "wpi_campus/wpi_campus.obj"
+color = "grey"
+source = "Not recorded (downloaded STL, WPI_Campus.stl)"
+license = "unknown"
+
+[teapot]
+model = "teapot/teapot.obj"
+color = "gold"
+rot = [16, 0]
+spin = [0, 2]
+source = "Original CRAC showcase geometry"
+license = "ours"
+
+[torus_knot]
+model = "torus_knot/torus_knot.obj"
+color = "red"
+rot = [32, 0]
+spin = [1, 2]
+source = "Original CRAC showcase geometry"
+license = "ours"
+
+[dungeon]
+model = "dungeon/dungeon.obj"
+color = "gold"
+flat = true
+rot = [44, 16]
+spin = [0, 2]
+source = "Original CRAC showcase geometry"
+license = "ours"
+
+[robot]
+model = "robot/robot.obj"
+color = "blue"
+flat = true
+rot = [8, 0]
+spin = [0, 2]
+source = "Original CRAC showcase geometry"
+license = "ours"
+
+[starfighter]
+model = "starfighter/starfighter.obj"
+color = "blue"
+flat = true
+rot = [32, 48]
+spin = [1, 2]
+source = "Original CRAC showcase geometry"
+license = "ours"
